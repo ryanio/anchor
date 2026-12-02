@@ -52,18 +52,18 @@ describe("read-only, enforced at the transport", () => {
    * below, which asserts the service never names it.
    */
   const writes: Array<[string, (api: ReadOnlyOpenSeaAPI) => Promise<unknown>]> = [
-    ["postListing", (api) => api.postListing({} as never, SEAPORT)],
-    ["postOffer", (api) => api.postOffer({} as never, SEAPORT)],
-    ["postCollectionOffer", (api) => api.postCollectionOffer({} as never, "cool-cats")],
-    ["buildOffer", (api) => api.buildOffer("0xdead", 1, "cool-cats")],
-    ["createListingActions", (api) => api.createListingActions({} as never)],
-    ["createOfferActions", (api) => api.createOfferActions({} as never)],
-    ["executeSwap", (api) => api.executeSwap({} as never)],
-    ["transferAssets", (api) => api.transferAssets({} as never)],
-    ["sweepCollection", (api) => api.sweepCollection({} as never)],
-    ["deployDropContract", (api) => api.deployDropContract({} as never)],
-    ["buildDropMintTransaction", (api) => api.buildDropMintTransaction("drop", {} as never)],
-    ["offchainCancelOrder", (api) => api.offchainCancelOrder(SEAPORT, "0xhash")],
+    ["postListing", (api) => api.orders.postListing({} as never, SEAPORT)],
+    ["postOffer", (api) => api.orders.postOffer({} as never, SEAPORT)],
+    ["postCollectionOffer", (api) => api.offers.postCollectionOffer({} as never, "cool-cats")],
+    ["buildOffer", (api) => api.offers.buildOffer("0xdead", 1, "cool-cats")],
+    ["createListingActions", (api) => api.listings.createListingActions({} as never)],
+    ["createOfferActions", (api) => api.offers.createOfferActions({} as never)],
+    ["executeSwap", (api) => api.tokens.executeSwap({} as never)],
+    ["transferAssets", (api) => api.assets.transferAssets({} as never)],
+    ["sweepCollection", (api) => api.listings.sweepCollection({} as never)],
+    ["deployDropContract", (api) => api.drops.deployDropContract({} as never)],
+    ["drops.buildMintTransaction", (api) => api.drops.buildMintTransaction("drop", {} as never)],
+    ["offchainCancelOrder", (api) => api.orders.offchainCancelOrder(SEAPORT, "0xhash")],
   ];
 
   for (const [name, call] of writes) {

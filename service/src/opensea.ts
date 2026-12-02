@@ -29,7 +29,13 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ChainIdentifier } from "@opensea/api-types";
-import { OpenSeaAPI, type RequestOptions, type TokenRankingSortBy } from "@opensea/sdk";
+import {
+  type ListAccountNFTsResponse,
+  type ListNFTsResponse,
+  OpenSeaAPI,
+  type RequestOptions,
+  type TokenRankingSortBy,
+} from "@opensea/sdk";
 import type { WalletTokenProvider } from "./auth.ts";
 import type { Cache, CacheEntry } from "./cache.ts";
 import { toSdkChain } from "./chains.ts";
@@ -465,10 +471,13 @@ export class OpenSeaClient {
     // The SDK's `getNFTsByAccount` has no `collection` filter, though the endpoint documents one,
     // so a collection-scoped request uses `getNFTsByCollection` — which is the same data, filtered
     // server-side by collection rather than by owner.
-    return this.#call(ttl, "account", (api) =>
-      opts.collection === undefined
-        ? api.getNFTsByAccount(address, opts.limit ?? 50, opts.next, chain)
-        : api.getNFTsByCollection(opts.collection, opts.limit ?? 50, opts.next),
+    return this.#call(
+      ttl,
+      "account",
+      (api): Promise<ListAccountNFTsResponse | ListNFTsResponse> =>
+        opts.collection === undefined
+          ? api.nfts.getNFTsByAccount(address, opts.limit ?? 50, opts.next, chain)
+          : api.nfts.getNFTsByCollection(opts.collection, opts.limit ?? 50, opts.next),
     );
   }
 
@@ -479,7 +488,7 @@ export class OpenSeaClient {
     opts: { eventTypes?: string[]; limit?: number; next?: string } = {},
   ) {
     return this.#call(ttl, "account", (api) =>
-      api.getEventsByAccount(address, {
+      api.events.getEventsByAccount(address, {
         eventType: opts.eventTypes,
         chain: this.primaryChain,
         limit: opts.limit ?? 50,
@@ -493,22 +502,22 @@ export class OpenSeaClient {
 
   /** GET /collections/{slug} */
   collection(slug: string, ttl: number) {
-    return this.#call(ttl, "public", (api) => api.getCollection(slug));
+    return this.#call(ttl, "public", (api) => api.collections.getCollection(slug));
   }
 
   /** Floor price, volume, sales. GET /collections/{slug}/stats */
   collectionStats(slug: string, ttl: number) {
-    return this.#call(ttl, "public", (api) => api.getCollectionStats(slug));
+    return this.#call(ttl, "public", (api) => api.collections.getCollectionStats(slug));
   }
 
   /** GET /listings/collection/{slug}/best */
   bestListings(slug: string, ttl: number, limit = 20) {
-    return this.#call(ttl, "public", (api) => api.getBestListings(slug, limit));
+    return this.#call(ttl, "public", (api) => api.listings.getBestListings(slug, limit));
   }
 
   /** GET /offers/collection/{slug} */
   collectionOffers(slug: string, ttl: number, limit = 20) {
-    return this.#call(ttl, "public", (api) => api.getCollectionOffers(slug, limit));
+    return this.#call(ttl, "public", (api) => api.offers.getCollectionOffers(slug, limit));
   }
 
   /**
@@ -542,7 +551,7 @@ export class OpenSeaClient {
   /** Net worth and P&L across every configured chain. GET /account/{address}/portfolio */
   portfolioStats(address: string, ttl: number, timeframe?: "HOUR" | "DAY" | "WEEK" | "MONTH") {
     return this.#call(ttl, "account", (api) =>
-      api.getPortfolioStats(address, {
+      api.accounts.getPortfolioStats(address, {
         ...(timeframe === undefined ? {} : { timeframe }),
         chains: [...this.#chains],
       }),
@@ -567,7 +576,7 @@ export class OpenSeaClient {
   /** Fungible balances across every configured chain. GET /account/{address}/tokens */
   tokenBalances(address: string, ttl: number, opts: { limit?: number; cursor?: string } = {}) {
     return this.#call(ttl, "account", (api) =>
-      api.getAccountTokens(address, {
+      api.accounts.getAccountTokens(address, {
         chains: [...this.#chains],
         limit: opts.limit ?? 50,
         ...(opts.cursor === undefined ? {} : { cursor: opts.cursor }),
@@ -584,27 +593,27 @@ export class OpenSeaClient {
    */
   trendingTokens(ttl: number, limit = 20, sort?: TokenSort) {
     return this.#call(ttl, "account", (api) =>
-      api.getTrendingTokens({ limit, chains: [...this.#chains], ...sort }),
+      api.tokens.getTrendingTokens({ limit, chains: [...this.#chains], ...sort }),
     );
   }
 
   /** GET /tokens/top. `sortBy` defaults to one-day volume when omitted. */
   topTokens(ttl: number, limit = 20, sort?: TokenSort) {
     return this.#call(ttl, "account", (api) =>
-      api.getTopTokens({ limit, chains: [...this.#chains], ...sort }),
+      api.tokens.getTopTokens({ limit, chains: [...this.#chains], ...sort }),
     );
   }
 
   /** One token on the primary chain. GET /chain/{chain}/token/{address} */
   token(address: string, ttl: number) {
-    return this.#call(ttl, "public", (api) => api.getToken(this.primaryChain, address));
+    return this.#call(ttl, "public", (api) => api.tokens.getToken(this.primaryChain, address));
   }
 
   /** Price history on the primary chain. GET /chain/{chain}/token/{address}/price_history */
   tokenPriceHistory(address: string, ttl: number, opts: { startTime: string; endTime?: string }) {
     const chain = toSdkChain(this.primaryChain);
     return this.#call(ttl, "public", (api) =>
-      api.getTokenPriceHistory(chain, address, {
+      api.tokens.getTokenPriceHistory(chain, address, {
         startTime: opts.startTime,
         ...(opts.endTime === undefined ? {} : { endTime: opts.endTime }),
       }),

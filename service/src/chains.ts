@@ -23,16 +23,19 @@ import {
 } from "@opensea/api-types";
 import { Chain } from "@opensea/sdk";
 
-/** Every chain slug the OpenSea API accepts, straight from `@opensea/api-types`. 29 chains. */
+/** Every chain slug the OpenSea API accepts, straight from `@opensea/api-types`. */
 export const CHAINS: readonly ChainIdentifier[] = CHAIN_IDENTIFIERS;
 
 /**
  * The api-types union and the SDK enum are the same strings, but TypeScript treats a string enum
  * as nominal, so a `ChainIdentifier` is not directly assignable to a `Chain`. A lookup keeps the
- * conversion honest rather than casting.
+ * conversion honest rather than casting. The two lists drift apart (each names chains the other
+ * lacks), so only the chains both know are kept.
  */
 const SDK_CHAIN: ReadonlyMap<ChainIdentifier, Chain> = new Map(
-  Object.values(Chain).map((chain) => [chain, chain] as const),
+  Object.values(Chain)
+    .filter((chain): chain is Chain & ChainIdentifier => isApiChainIdentifier(chain))
+    .map((chain) => [chain, chain] as const),
 );
 
 /** Thin wrapper: the generated `isChainIdentifier` takes a `string`, and config input is `unknown`. */
