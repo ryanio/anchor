@@ -26,7 +26,7 @@ src/store.{h,cpp}    NVS settings
 src/coral.{h,cpp}    a score and the two screens it is shown through
 src/jpeg.{h,cpp}     a photo decoded off the socket, split per target
 src/glyphs.h         generated: the 105 characters a GlyphBot is drawn from
-src/views/*.cpp      eight views, none of them a stub
+examples/*.cpp       eight views, none of them a stub
 ```
 
 Three things not in the original plan, all because a desktop cannot flash and

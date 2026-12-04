@@ -7,11 +7,23 @@ six views over
 [glyphbots](https://www.glyphbots.com), [voxels](https://www.voxels.com) and
 [gwei](https://gwei.ryanio.com).
 
-It is also a platform for apps kept somewhere else. [Anchor's Cardputer
-panel](https://github.com/ryanio/anchor) is one: it vendors flint as a
-submodule and builds its own view against it, so an Anchor unit ships that one
-screen and nothing from the list above. See
+It is also a platform for apps kept somewhere else. Anchor's Cardputer app,
+in `apps/cardputer/` of this repository, is one: it builds its own views
+against flint, so an Anchor unit ships those screens plus the few examples it
+picks, and nothing else from the list above. See
 [docs/APPS.md](docs/APPS.md#an-app-in-another-repository).
+
+**Where this came from.** flint was its own repository,
+[github.com/ryanio/cardputer](https://github.com/ryanio/cardputer), and anchor
+vendored it as a git submodule. It now lives here as plain files, imported from
+that repository's main at `617f3bf` without its `.github` workflows. Its history
+up to that commit stays in the archived repository; nothing here was rewritten
+to carry it over. flint's own apps moved from `src/views/` to `examples/` on
+import, so `src/` is the platform alone and an app pack opts in to an example
+by naming its file. `AGENTS.md` became [docs/RULES.md](docs/RULES.md), because
+anchor allows one rules file. Building, the simulator and the checks flint's
+CI ran are covered by anchor's own `scripts/device.ts` and CI: see
+`docs/devices-cardputer.md` at the repository root.
 
 **[ryanio.github.io/cardputer](https://ryanio.github.io/cardputer/)** has the
 screenshots and how to run it without hardware.
@@ -29,7 +41,7 @@ screenshots and how to run it without hardware.
 - [sim/README.md](sim/README.md) the simulator, and how it takes screenshots
 - [docs/PLAN.md](docs/PLAN.md) what is built, and what the first unit answered
 - [docs/ROADMAP.md](docs/ROADMAP.md) build order
-- [AGENTS.md](AGENTS.md) rules
+- [docs/RULES.md](docs/RULES.md) rules
 
 The first unit ran on 2026-08-18: no PSRAM, TLS fits with 186KB to spare, and
 a 144KB photo decodes to the panel in 2.6 seconds without ever existing in RAM.
@@ -93,7 +105,8 @@ Older versions read no keys.
 | `flint.ini` | the board, the libraries and the flags, for this build and for an app pack |
 | `src/motion.*` | the IMU, filtered once: tilt, shake, face down |
 | `src/rest.*` | face down sleeps the panel, a key or turning it over wakes it |
-| `src/views/*.cpp` | one file per view, each registering itself |
+| `src/views/setup.cpp` | the WiFi setup view, part of the platform |
+| `examples/*.cpp` | flint's own apps, one file per view, each registering itself |
 | `src/coral.*` | a Coral score and the two screens it is shown through |
 | `src/jpeg.*` | a photo decoded off the socket, split per target like net |
 | `src/glyphs.h` | generated: the 105 characters a GlyphBot is drawn from |

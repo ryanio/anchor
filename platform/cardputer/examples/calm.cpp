@@ -1,7 +1,7 @@
 #include <new>
 
-#include "../ui.h"
-#include "../view.h"
+#include "../src/ui.h"
+#include "../src/view.h"
 
 // Breathing, paced by something you watch rather than count. The ring grows on
 // the way in, holds, shrinks on the way out, holds, and the colour follows the

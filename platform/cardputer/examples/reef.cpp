@@ -2,12 +2,12 @@
 #include <math.h>
 #include <time.h>
 
-#include "../coral.h"
-#include "../motion.h"
-#include "../net.h"
-#include "../store.h"
-#include "../ui.h"
-#include "../view.h"
+#include "../src/coral.h"
+#include "../src/motion.h"
+#include "../src/net.h"
+#include "../src/store.h"
+#include "../src/ui.h"
+#include "../src/view.h"
 
 // The reef: what Coral has just graded, who called it, and what the call is
 // worth now.

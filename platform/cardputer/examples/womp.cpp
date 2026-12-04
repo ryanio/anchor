@@ -1,10 +1,10 @@
 #include <ArduinoJson.h>
 
-#include "../jpeg.h"
-#include "../net.h"
-#include "../store.h"
-#include "../ui.h"
-#include "../view.h"
+#include "../src/jpeg.h"
+#include "../src/net.h"
+#include "../src/store.h"
+#include "../src/ui.h"
+#include "../src/view.h"
 
 // A photo somebody took inside Voxels, on the panel.
 //

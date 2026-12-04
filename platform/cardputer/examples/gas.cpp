@@ -1,9 +1,9 @@
 #include <ArduinoJson.h>
 
-#include "../net.h"
-#include "../store.h"
-#include "../ui.h"
-#include "../view.h"
+#include "../src/net.h"
+#include "../src/store.h"
+#include "../src/ui.h"
+#include "../src/view.h"
 
 // What a transaction costs right now, and whether that is cheap for today.
 //

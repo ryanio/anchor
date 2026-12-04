@@ -54,6 +54,8 @@ while IFS= read -r f; do
 	esac
 	SOURCES_CPP+=("$f")
 done < <(find "$ROOT/src" -name '*.cpp')
+# The example apps, which flint's own builds include and an app pack picks from.
+while IFS= read -r f; do SOURCES_CPP+=("$f"); done < <(find "$ROOT/examples" -name '*.cpp')
 # Same again for the simulator's own ring, minus the native entry point. Found
 # rather than listed, for the reason above.
 while IFS= read -r f; do

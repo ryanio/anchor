@@ -1,5 +1,5 @@
-#include "../ui.h"
-#include "../view.h"
+#include "../src/ui.h"
+#include "../src/view.h"
 
 // An eight step drum machine for people who do not play anything. It starts
 // with a beat already in it, so the first thing that happens is a sound rather

@@ -1,6 +1,6 @@
 # Writing an app
 
-An app here is a **view**: one file in `src/views/` that draws inside the body
+An app here is a **view**: one file in `examples/` (or an app pack's own directory) that draws inside the body
 and answers keys. The spine owns the menu, the exit convention, the status bar,
 the keyboard and when to repaint, so a view is a screen and its data, and never
 a program with a main loop of its own.
@@ -202,7 +202,7 @@ worth reading before writing a second one.
 
 The simulator runs this same view, ui and store code against M5GFX's SDL panel
 at the real 240x135, so a new app works there the day it is written. There is
-nothing to register: the sim builds `src/views/` as it stands, and an app pack
+nothing to register: the sim builds `examples/` as it stands, and an app pack
 adds its own directory to the filter.
 
 ```bash

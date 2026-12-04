@@ -1,7 +1,7 @@
-#include "../glyphs.h"
-#include "../motion.h"
-#include "../ui.h"
-#include "../view.h"
+#include "../src/glyphs.h"
+#include "../src/motion.h"
+#include "../src/ui.h"
+#include "../src/view.h"
 
 // The alphabet a GlyphBot is made of, poured out of the box.
 //

@@ -1,9 +1,9 @@
 #include <ArduinoJson.h>
 
-#include "../coral.h"
-#include "../net.h"
-#include "../ui.h"
-#include "../view.h"
+#include "../src/coral.h"
+#include "../src/net.h"
+#include "../src/ui.h"
+#include "../src/view.h"
 
 // Bankr says which agents are earning. Coral says what its own read of the
 // agent's token is. Crossing the two is the whole point of this view: the

@@ -1,8 +1,8 @@
 #include <math.h>
 
-#include "../motion.h"
-#include "../ui.h"
-#include "../view.h"
+#include "../src/motion.h"
+#include "../src/ui.h"
+#include "../src/view.h"
 
 // A marble in a maze, steered by tipping the unit.
 //

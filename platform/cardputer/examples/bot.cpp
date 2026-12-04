@@ -1,9 +1,9 @@
 #include <ArduinoJson.h>
 
-#include "../net.h"
-#include "../store.h"
-#include "../ui.h"
-#include "../view.h"
+#include "../src/net.h"
+#include "../src/store.h"
+#include "../src/ui.h"
+#include "../src/view.h"
 
 // A GlyphBot, drawn the way it is actually made.
 //

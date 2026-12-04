@@ -2,14 +2,18 @@
 
 Firmware for the M5Stack Cardputer ADV. Arduino under PlatformIO. Coral is one
 of the sources it reads, not the name of the thing.
-`AGENTS.md` is a symlink to this file.
 
-- [README.md](README.md) hardware, build, layout
-- [docs/APPS.md](docs/APPS.md) the view contract, the seams, profiles, the simulator
-- [docs/API.md](docs/API.md) the five sources, verified shapes, rate limits, CA roots
-- [docs/KEYBOARD.md](docs/KEYBOARD.md) what the ADV's keys print, and how a hint names one
-- [docs/ROADMAP.md](docs/ROADMAP.md) phases
-- [docs/PLAN.md](docs/PLAN.md) what is built, and what the first unit answered
+This was flint's `AGENTS.md` while flint was its own repository
+(github.com/ryanio/cardputer, archived at 617f3bf). Inside anchor the repository's
+rules live in the root `AGENTS.md`, the only rules file anchor allows, and these
+are the rules for `platform/cardputer/` on top of it.
+
+- [README.md](../README.md) hardware, build, layout
+- [docs/APPS.md](APPS.md) the view contract, the seams, profiles, the simulator
+- [docs/API.md](API.md) the five sources, verified shapes, rate limits, CA roots
+- [docs/KEYBOARD.md](KEYBOARD.md) what the ADV's keys print, and how a hint names one
+- [docs/ROADMAP.md](ROADMAP.md) phases
+- [docs/PLAN.md](PLAN.md) what is built, and what the first unit answered
 
 ## Build
 
@@ -57,7 +61,7 @@ compiles both targets on a push and probes the sources on a schedule.
 - **The ten colour names are variables, not constants.** `ui::CORAL` and the
   other nine are what `ui::setPalette` moves, so a table that copies one into a
   `constexpr` of its own is a colour frozen at compile time and a view that
-  ignores the palette forever. `src/views/gas.cpp` holds the address instead,
+  ignores the palette forever. `examples/gas.cpp` holds the address instead,
   which is still a constant expression. Reading one is a load, so a draw loop
   can keep using them as it always did.
 - **An app whose data comes from a desktop brings its own transport**, and
