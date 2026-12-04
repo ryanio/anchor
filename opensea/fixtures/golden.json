@@ -1,0 +1,354 @@
+{
+  "trending": {
+    "source": "trending-2026-09-23.json",
+    "rows": [
+      {
+        "symbol": "STONK",
+        "name": "STONK",
+        "chain": "solana",
+        "address": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+        "price": "$0.3510",
+        "change": "+0.07%",
+        "changePositive": true,
+        "volume": "$15.6M",
+        "raw": {
+          "usdPrice": 0.35102393329687775,
+          "priceChange24h": 0.0655912193742122,
+          "volume24h": 15628537.840905221
+        }
+      },
+      {
+        "symbol": "MONITOR",
+        "name": "The Situation",
+        "chain": "robinhood",
+        "address": "0x1a911bb954daa9cb38513423075be74450351e18",
+        "price": "$0.00661",
+        "change": "+5.72%",
+        "changePositive": true,
+        "volume": "$7.0M",
+        "raw": {
+          "usdPrice": 0.0066085065576030515,
+          "priceChange24h": 5.722007946922671,
+          "volume24h": 6959591.5961645
+        }
+      },
+      {
+        "symbol": "KMNO",
+        "name": "Kamino",
+        "chain": "solana",
+        "address": "KMNo3nJsBXfcpJTVhZcXLW7RmTwTt4GVFE7suUBo9sS",
+        "price": "$0.0361",
+        "change": "+0.09%",
+        "changePositive": true,
+        "volume": "$4.2M",
+        "raw": {
+          "usdPrice": 0.03613122332836786,
+          "priceChange24h": 0.0899008666088674,
+          "volume24h": 4190821.7857370004
+        }
+      },
+      {
+        "symbol": "GROK",
+        "name": "Grokification",
+        "chain": "solana",
+        "address": "6HU4CmRb15C2nQDx8Ld2f2W2wTdmog6aZiiXdrT5Pzi8",
+        "price": "$0.00356",
+        "change": "+2.50%",
+        "changePositive": true,
+        "volume": "$3.0M",
+        "raw": {
+          "usdPrice": 0.0035565470679957377,
+          "priceChange24h": 2.4985478501030203,
+          "volume24h": 2982364.708097725
+        }
+      },
+      {
+        "symbol": "PONS",
+        "name": "Pons",
+        "chain": "robinhood",
+        "address": "0x39dbed3a2bd333467115de45665cc57f813c4571",
+        "price": "$0.6717",
+        "change": "+0.08%",
+        "changePositive": true,
+        "volume": "$17.8M",
+        "raw": {
+          "usdPrice": 0.6717438144805321,
+          "priceChange24h": 0.0819228621007975,
+          "volume24h": 17768314.99028992
+        }
+      },
+      {
+        "symbol": "CATE",
+        "name": "Catecoin",
+        "chain": "solana",
+        "address": "Ai66LHZG9MCzg1WKdawwqduVAXpNDUuV8M3uyq5ppump",
+        "price": "$0.1033",
+        "change": "+0.03%",
+        "changePositive": true,
+        "volume": "$5.0M",
+        "raw": {
+          "usdPrice": 0.10332899245556063,
+          "priceChange24h": 0.0339968366847262,
+          "volume24h": 4984580.17686887
+        }
+      },
+      {
+        "symbol": "USELESS",
+        "name": "USELESS COIN",
+        "chain": "solana",
+        "address": "Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk",
+        "price": "$0.3290",
+        "change": "+0.14%",
+        "changePositive": true,
+        "volume": "$6.4M",
+        "raw": {
+          "usdPrice": 0.3290043879960853,
+          "priceChange24h": 0.14412130921394228,
+          "volume24h": 6372324.94508852
+        }
+      },
+      {
+        "symbol": "PENGU",
+        "name": "Pudgy Penguins",
+        "chain": "solana",
+        "address": "2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv",
+        "price": "$0.0110",
+        "change": "+0.20%",
+        "changePositive": true,
+        "volume": "$2.9M",
+        "raw": {
+          "usdPrice": 0.010953247942494613,
+          "priceChange24h": 0.1962246025276893,
+          "volume24h": 2892832.0014574034
+        }
+      }
+    ]
+  },
+  "holders": {
+    "source": "holders-2026-12-04.json",
+    "token": {
+      "chain": "solana",
+      "address": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx"
+    },
+    "totals": "120836 holders",
+    "health": "STRONG",
+    "raw": {
+      "totalCount": 120836,
+      "healthLabel": "STRONG"
+    },
+    "rows": [
+      {
+        "who": "Beqv6d..qeit",
+        "share": "5.83%",
+        "value": "$1.8M",
+        "raw": {
+          "ownerAddress": "Beqv6dzTcjV2eodo8RRXCiCcnSYrS1vkQKhfqwHXqeit",
+          "percentageHeld": 5.834179878234863,
+          "usdValue": 1833074.38657259
+        }
+      },
+      {
+        "who": "4j9kCR..TBpL",
+        "share": "2.72%",
+        "value": "$854K",
+        "raw": {
+          "ownerAddress": "4j9kCRiUzPJ954qh8MQV4idnJB2HQ4daaNn4R6SrTBpL",
+          "percentageHeld": 2.7183504000000007,
+          "usdValue": 854094.06950412
+        }
+      },
+      {
+        "who": "BmDYca..kPxA",
+        "share": "2.60%",
+        "value": "$817K",
+        "raw": {
+          "ownerAddress": "BmDYcavQw3hKZAvXQt5QMkj5dBtpmhCCGJkH26SRkPxA",
+          "percentageHeld": 2.6001897,
+          "usdValue": 816968.47154015
+        }
+      },
+      {
+        "who": "F5hkYs..xqs6",
+        "share": "1.90%",
+        "value": "$598K",
+        "raw": {
+          "ownerAddress": "F5hkYsi8JxjyA2JHN5CA7MbnnhWubkXB2ZQB7Gkaxqs6",
+          "percentageHeld": 1.9037894000000002,
+          "usdValue": 598162.5030173
+        }
+      },
+      {
+        "who": "9BMzTp..QdLU",
+        "share": "1.51%",
+        "value": "$474K",
+        "raw": {
+          "ownerAddress": "9BMzTpSo4URse1oN666pmexhdjpU1vA5p7LtroCFQdLU",
+          "percentageHeld": 1.5098906,
+          "usdValue": 474401.1535777
+        }
+      },
+      {
+        "who": "7FDFjm..Emsk",
+        "share": "1.34%",
+        "value": "$421K",
+        "raw": {
+          "ownerAddress": "7FDFjmRS6qtwbFHDhmPYNzJhuEdP9Rpfeeu3sKULEmsk",
+          "percentageHeld": 1.3407991000000004,
+          "usdValue": 421273.32674674
+        }
+      },
+      {
+        "who": "4UrFSC..i1KR",
+        "share": "1.33%",
+        "value": "$418K",
+        "raw": {
+          "ownerAddress": "4UrFSCrGxgoCtCUBAEZq7ZmPK3Pczkxx7PwYnkBMi1KR",
+          "percentageHeld": 1.3303858000000002,
+          "usdValue": 418001.54693424
+        }
+      },
+      {
+        "who": "AfrddT..dEhg",
+        "share": "1.32%",
+        "value": "$413K",
+        "raw": {
+          "ownerAddress": "AfrddTGYwCVEQB1gxCAhR8i48o6qtxYqksdVkeLudEhg",
+          "percentageHeld": 1.3150612000000004,
+          "usdValue": 413186.60758775
+        }
+      },
+      {
+        "who": "4Hw4QR..BP5x",
+        "share": "1.22%",
+        "value": "$384K",
+        "raw": {
+          "ownerAddress": "4Hw4QR35CHmfU99MRTZPUwU6h1zzToaw5yBW2pu6BP5x",
+          "percentageHeld": 1.2234709000000004,
+          "usdValue": 384409.32196359
+        }
+      },
+      {
+        "who": "7a8xxA..Ao49",
+        "share": "1.17%",
+        "value": "$368K",
+        "raw": {
+          "ownerAddress": "7a8xxAJBELDo6P9dikSYctdw6ce8F4mWr3ahcAD8Ao49",
+          "percentageHeld": 1.1720135,
+          "usdValue": 368241.63670871
+        }
+      }
+    ]
+  },
+  "activity": {
+    "source": "activity-2026-12-04.json",
+    "rows": [
+      {
+        "side": "SELL",
+        "counter": "EPjFWd..Dt1v",
+        "value": "$32.41",
+        "buy": false,
+        "raw": {
+          "amountUsd": 32.40541
+        }
+      },
+      {
+        "side": "BUY",
+        "counter": "EPjFWd..Dt1v",
+        "value": "$99.96",
+        "buy": true,
+        "raw": {
+          "amountUsd": 99.9648
+        }
+      },
+      {
+        "side": "BUY",
+        "counter": "EPjFWd..Dt1v",
+        "value": "$9.04",
+        "buy": true,
+        "raw": {
+          "amountUsd": 9.042748831584
+        }
+      },
+      {
+        "side": "BUY",
+        "counter": "WXMRyR..teJp",
+        "value": "$5.52",
+        "buy": true,
+        "raw": {
+          "amountUsd": 5.52427497171
+        }
+      },
+      {
+        "side": "BUY",
+        "counter": "2zCo6b..dgsL",
+        "value": "$6.86",
+        "buy": true,
+        "raw": {
+          "amountUsd": 6.860543
+        }
+      },
+      {
+        "side": "SELL",
+        "counter": "EPjFWd..Dt1v",
+        "value": "$29.60",
+        "buy": false,
+        "raw": {
+          "amountUsd": 29.598962
+        }
+      },
+      {
+        "side": "SELL",
+        "counter": "EPjFWd..Dt1v",
+        "value": "$20.53",
+        "buy": false,
+        "raw": {
+          "amountUsd": 20.533846
+        }
+      },
+      {
+        "side": "BUY",
+        "counter": "NVDAVu..xNjv",
+        "value": "$5.69",
+        "buy": true,
+        "raw": {
+          "amountUsd": 5.69116
+        }
+      },
+      {
+        "side": "BUY",
+        "counter": "EPjFWd..Dt1v",
+        "value": "$3.28",
+        "buy": true,
+        "raw": {
+          "amountUsd": 3.279876077088
+        }
+      },
+      {
+        "side": "SELL",
+        "counter": "EPjFWd..Dt1v",
+        "value": "$205.69",
+        "buy": false,
+        "raw": {
+          "amountUsd": 205.69148995692
+        }
+      }
+    ]
+  },
+  "portfolio": {
+    "sources": ["portfolio-2026-09-17.json", "portfolio-2026-09-17.json", null],
+    "display": {
+      "total": "$4,383",
+      "nftValue": "$142.96",
+      "change": "+2.71%",
+      "changePositive": true,
+      "covered": 2,
+      "configured": 3
+    },
+    "decimal": {
+      "totalValueUsd": "4382.84",
+      "nftValueUsd": "142.96",
+      "pnlAbsolute": "115.58",
+      "pnlPercentage": "+2.71"
+    }
+  }
+}

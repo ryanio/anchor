@@ -9,6 +9,8 @@
 #include <string.h>
 
 #include "../../platform/common/display_format.h"
+#include "fields.h"
+#include "models.h"
 
 // Reading `/api/v2/tokens/trending` into display rows, the same way on both handhelds.
 //
@@ -16,15 +18,21 @@
 // the same formatters, and the ESP32's also accepted anchor-service's `{ "data": { "tokens" } }`
 // envelope while the Cardputer's did not. The acceptance list asks for both devices to show the same
 // values from the same response, which one reader guarantees and two only promise.
-// `trending_rows_test.cpp` runs it over a captured live response.
+// `fixtures_test.cpp` runs it over a captured live response.
 //
 // Transport stays with each firmware: they fetch on different workers with different cancellation,
-// and only hand this the parsed document.
+// and only hand this the parsed document or the body stream.
 namespace anchor_trending {
 
+// Read through the shared field helpers (fields.h) and the shared identity rule (token_identity.h).
+using anchor_fields::either;
+using anchor_fields::numberOf;
+using anchor_identity::copyIdentity;
+
 // The fields a row is read from, in both dialects: the live API speaks snake_case and anchor-service,
-// whose model is apps/streamdeck/src/state/discovery.ts, speaks camelCase. A filter means every other field
-// is walked and discarded as it streams past, so a payload never lands whole in RAM.
+// whose model is apps/streamdeck/src/state/discovery.ts, speaks camelCase. A filter means every other
+// field is walked and discarded as it streams past, so a payload never lands whole in RAM. A trending
+// row carries fifteen fields (measured 2026-09-17); these are the seven a row is read from.
 inline void fillRowFilter(JsonObject row)
 {
 	row["symbol"] = true;
@@ -57,62 +65,13 @@ inline JsonArrayConst tokenList(const JsonDocument &doc)
 	return list;
 }
 
-// A number that may have arrived as a string. `usd_price` is a string and `price_change_24h` a
-// number in the live response, and OpenSea is moving money fields to strings over time. Anything
-// that is neither is NaN rather than zero, so it formats as "--".
-inline double numberOf(JsonVariantConst value)
-{
-	if (value.is<double>()) {
-		return value.as<double>();
-	}
-	if (value.is<const char *>()) {
-		const char *text = value.as<const char *>();
-		if (text == nullptr || *text == '\0') {
-			return NAN;
-		}
-		char *end = nullptr;
-		const double parsed = strtod(text, &end);
-		return end == text ? NAN : parsed;
-	}
-	return NAN;
-}
-
-// Whichever dialect answered.
-inline JsonVariantConst either(JsonObjectConst entry, const char *snake, const char *camel)
-{
-	JsonVariantConst value = entry[snake];
-	return value.isNull() ? entry[camel] : value;
-}
-
-// Token identity is request input, so truncating or cleaning it would change which token a detail
-// request names. Accept a nonempty printable string only when it fits whole.
-inline bool copyIdentity(char *out, size_t n, const char *in)
-{
-	if (out == nullptr || n < 2) {
-		return false;
-	}
-	out[0] = '\0';
-	if (in == nullptr || in[0] == '\0') {
-		return false;
-	}
-	size_t length = 0;
-	for (; in[length] != '\0'; length++) {
-		const unsigned char value = (unsigned char)in[length];
-		if (length + 1 >= n || value < 0x20 || value > 0x7E) {
-			return false;
-		}
-	}
-	memcpy(out, in, length + 1);
-	return true;
-}
-
-// Rows from a parsed list, formatted once. `Token` is either firmware's row type; both carry the
-// same fixed-size fields, and the sizes come from the type rather than from constants here. A row
-// whose chain or address is missing or would not fit whole is dropped, and so is one with neither
-// symbol nor name, because a row that cannot be identified or named is not a row. Writes at most
-// `max` rows and returns how many.
-template <typename Token>
-size_t readRows(JsonArrayConst list, Token *out, size_t max)
+// Rows from a parsed list, formatted once. `Row` carries the same fixed-size fields as `Token`, and
+// the sizes come from the type rather than from constants here. A row whose chain or address is
+// missing or would not fit whole is dropped, and so is one with neither symbol nor name, because a
+// row that cannot be identified or named is not a row. Writes at most `max` rows and returns how
+// many.
+template <typename Row>
+size_t readRows(JsonArrayConst list, Row *out, size_t max)
 {
 	if (list.isNull() || out == nullptr) {
 		return 0;
@@ -122,7 +81,7 @@ size_t readRows(JsonArrayConst list, Token *out, size_t max)
 		if (count >= max) {
 			break;
 		}
-		Token &token = out[count];
+		Row &token = out[count];
 		memset(&token, 0, sizeof(token));
 		anchor_format::copyBounded(token.symbol, sizeof(token.symbol), entry["symbol"] | "");
 		anchor_format::copyBounded(token.name, sizeof(token.name), entry["name"] | "");
@@ -143,6 +102,41 @@ size_t readRows(JsonArrayConst list, Token *out, size_t max)
 		count++;
 	}
 	return count;
+}
+
+// Rows from a parsed document, with the sentence both devices show when there are none. `err` is
+// left alone when rows were read.
+template <typename Row>
+size_t readList(const JsonDocument &doc, Row *out, size_t max, const char **err)
+{
+	JsonArrayConst list = tokenList(doc);
+	if (list.isNull()) {
+		if (err != nullptr) *err = "no token list in the response";
+		return 0;
+	}
+	const size_t count = readRows(list, out, max);
+	if (count == 0 && err != nullptr) {
+		*err = "the trending list came back empty";
+	}
+	return count;
+}
+
+// Parse and read a response, from a Stream on the device or a string in a host test. A parse
+// failure leaves ArduinoJson's own compiled-in message in `err`, never response bytes.
+template <typename Input, typename Row>
+size_t parse(Input &input, Row *out, size_t max, const char **err)
+{
+	if (out == nullptr || max == 0) {
+		if (err != nullptr) *err = "nowhere to put the result";
+		return 0;
+	}
+	JsonDocument filter;
+	fillFilter(filter);
+	JsonDocument doc;
+	if (!anchor_fields::deserialize(doc, input, filter, err)) {
+		return 0;
+	}
+	return readList(doc, out, max, err);
 }
 
 }  // namespace anchor_trending

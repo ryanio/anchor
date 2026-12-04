@@ -80,8 +80,8 @@ Three layers, and code only depends downward: `apps/` on `opensea/` and `platfor
 | `platform/common/` | Generic C++ both boards share: request gate, freshness, number formatting |
 | `platform/toolchain.json` | Every pinned firmware tool, board package and library |
 | `opensea/service/` | Local read-only data service. Everything else reads from here |
-| `opensea/core/` | OpenSea-specific C++ both boards share: token identity, trending rows |
-| `opensea/fixtures/` | Recorded OpenSea responses the firmware tests read |
+| `opensea/core/` | OpenSea-specific C++ both boards share: request URLs, response readers, portfolio sums and coverage, token identity |
+| `opensea/fixtures/` | Recorded OpenSea responses the firmware tests read, and `golden.json`, what both devices and the desktop must read from them |
 | `apps/cardputer/` | The Anchor app for the Cardputer, built against flint |
 | `apps/esp32/` | The pulse display's screens, built on `platform/esp32` |
 | `apps/widget/` | Quickshell top-bar widget |

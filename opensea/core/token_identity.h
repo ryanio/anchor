@@ -48,6 +48,31 @@ inline bool sameAddress(const char *a, const char *b)
 	                             identity::evmAddress(a) && identity::evmAddress(b));
 }
 
+// Token identity is request input, so truncating or cleaning it would change which token a detail
+// request names. Accept a nonempty printable string only when it fits whole; anything else leaves
+// `out` empty. Both handhelds had this rule, one copy each.
+inline bool copyIdentity(char *out, size_t n, const char *in)
+{
+	if (out == nullptr || n < 2) {
+		return false;
+	}
+	out[0] = '\0';
+	if (in == nullptr || in[0] == '\0') {
+		return false;
+	}
+	size_t length = 0;
+	for (; in[length] != '\0'; length++) {
+		const unsigned char value = (unsigned char)in[length];
+		if (length + 1 >= n || value < 0x20 || value > 0x7E) {
+			return false;
+		}
+	}
+	for (size_t i = 0; i <= length; i++) {
+		out[i] = in[i];
+	}
+	return true;
+}
+
 // An address is unique only inside its chain. Chain identifiers arrive canonical and lower case,
 // so compare them exactly and fail closed if either string is empty or unterminated.
 inline bool sameTokenIdentity(const char *chainA, const char *addressA, const char *chainB,

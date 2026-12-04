@@ -45,6 +45,9 @@ were removed. The steps below build on that layout.
 4. Share OpenSea identifiers, parsing, decimal arithmetic, freshness, pagination, and coverage.
    Token identity includes chain and address. A portfolio reports every configured wallet and the
    coverage of each metric. Verify public API support for external profiles before promising an app.
+   Identifiers, request URLs, parsing, decimal arithmetic and coverage now live in `opensea/core/`
+   and freshness in `platform/common/`, used by both handhelds. Pagination is still open: neither
+   device follows a response's `next` cursor.
 5. Standardize theme roles, navigation, rows, metrics, asset previews, input, and failure states.
    Review each component at both device sizes and on the physical screens.
 6. Build Explorer and Portfolio first. Add a mixed-device Party game, then Gallery. External-profile

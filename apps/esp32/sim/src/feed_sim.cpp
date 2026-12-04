@@ -375,11 +375,4 @@ Snapshot snapshot() {
 	return out;
 }
 
-size_t parseTrending(Stream &, Token *, size_t, const char **) {
-	/* The real parser is exercised directly against captured payloads; see `feed.cpp`. Nothing in
-	 * the LVGL firmware calls this, and a stub that returned invented rows would be a second
-	 * implementation quietly disagreeing with the first. */
-	return 0;
-}
-
 }  // namespace feed

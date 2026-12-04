@@ -726,6 +726,15 @@ and the ESP32 image 240 bytes smaller, from shorter source paths in assertion st
 order change. An untracked ESP32 `secrets.h` moves to `apps/esp32/pulse/secrets.h`, a Cardputer one
 to `apps/cardputer/src/secrets.h`. The widget's start hint names `node opensea/service/src/index.ts`.
 
+Both handhelds build their OpenSea URLs and read OpenSea's responses with one implementation in
+`opensea/core/`: the trending, holders, activity, portfolio and account readers, the wallet list,
+and the portfolio sum and its wallet coverage. Each app keeps its own transport and status wording.
+Host tests read recorded responses for every route into the values both screens show, and
+`opensea/fixtures/golden.json` holds those values so the desktop's TypeScript readers are checked
+against the same file. Nothing on either screen changed: every simulator frame is byte-identical.
+The Cardputer image is 600 bytes and the ESP32 image 2,940 bytes smaller with an API key compiled
+in, and within 12 bytes of before without one.
+
 The ESP32's palette moved towards black for the AMOLED, and its dim text is lighter: it measured
 3.0:1 against the old background, under the 4.5:1 that body text needs, and is 5.3:1 now. Prices and
 the portfolio total use the hero size, and list rows separate the chain and the change with a dot.

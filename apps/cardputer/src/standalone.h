@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "../../../platform/common/request_gate.h"
+#include "../../../opensea/core/models.h"
 #include "token_identity.h"
 
 // What this unit shows when nothing is plugged into it, fetched by this unit.
@@ -26,75 +27,15 @@
 // saying what state it is in; it owns no pixels, and `anchor.cpp` owns every decision about drawing.
 namespace standalone {
 
-// Token identity is request input, so truncation or sanitization would change which token a detail
-// request names. Accept a nonempty printable string only when it fits whole.
-inline bool copyTokenIdentity(char *out, size_t n, const char *in)
-{
-	if (out == nullptr || n < 2) {
-		return false;
-	}
-	out[0] = '\0';
-	if (in == nullptr || in[0] == '\0') {
-		return false;
-	}
-	size_t length = 0;
-	for (; in[length] != '\0'; length++) {
-		const unsigned char value = (unsigned char)in[length];
-		if (length + 1 >= n || value < 0x20 || value > 0x7E) {
-			return false;
-		}
-	}
-	for (size_t i = 0; i <= length; i++) {
-		out[i] = in[i];
-	}
-	return true;
-}
-
-struct Token {
-	char symbol[12];
-	char name[24];
-	// Formatted strings, not raw floats: this device has no reason to hold an opinion about how a
-	// dollar figure rounds, and `state/anchor.ts`'s usd() lives on the host for exactly that reason.
-	// Formatted once, at fetch time, by this module — the same convention `apps/esp32/pulse/feed.cpp` keeps,
-	// so two Anchor units on one table never round the same token two ways.
-	char price[16];
-	char change[10];
-	char volume[16];
-	// The chain a row is actually on, read per row rather than assumed. Measured 2026-09-17: the
-	// trending list answered with `robinhood` first and `solana` second while this project's primary
-	// chain is Ethereum, and the chain is a path segment of the holders and activity URLs — a row
-	// whose chain was assumed would ask the wrong server about the right token.
-	char chain[CHAIN_MAX];
-	char address[ADDRESS_MAX];
-	bool changePositive;
-};
-
-constexpr size_t MAX_TOKENS = 8;
-
-// One ranked holder, already formatted.
-struct Holder {
-	// `owner_display_name` when the API has one, and a shortened address when it does not. Measured
-	// 2026-09-17: every holder in the sampled response had `owner_display_name: null`, so the short
-	// address is the ordinary case rather than the fallback.
-	char who[26];
-	char share[10];
-	char value[16];
-};
-
-// One swap out of the token's own feed.
-struct Event {
-	// Which way it went, decided here rather than drawn from the payload: a swap event names two
-	// tokens and neither carries a symbol (measured 2026-09-17, and `state/discovery.ts`'s
-	// `readTokenActivity` says the same), so the only readable thing on a 240px row is whether the
-	// token somebody opened was bought or sold, and what against.
-	char side[6];
-	char counter[18];
-	char value[16];
-	bool buy;
-};
-
-constexpr size_t MAX_HOLDERS = 10;
-constexpr size_t MAX_EVENTS = 10;
+// The rows this reader fills are the shared OpenSea shapes in opensea/core/models.h, read by the
+// shared parsers in opensea/core/ (trending_rows.h, token_detail.h). The ESP32 fills the same `Token`
+// from the same response with the same reader, so two units on one table show the same values.
+using Token = anchor_trending::Token;
+using Holder = anchor_detail::Holder;
+using Event = anchor_detail::Event;
+using anchor_detail::MAX_EVENTS;
+using anchor_detail::MAX_HOLDERS;
+using anchor_trending::MAX_TOKENS;
 
 // Why a screen is empty, in the vocabulary a screen needs.
 //
