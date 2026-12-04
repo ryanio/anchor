@@ -18,11 +18,13 @@ pixel transport and provisioning proposals later in this document are historical
 paths. The pulse sketch, its screens and the feed are in `apps/esp32/pulse/`. The hardware modules
 (`pulse_touch`, `pulse_power`, `pulse_imu`, `pulse_audio`, `pulse_wifi`, `pulse_keypad`,
 `pulse_design`, `pulse_ui`, `pulse_charm_model.h`, `lv_conf.h`) and `sensors.{h,cpp}` are in
-`platform/esp32/src/`. The bring-up sketches (`probe/`, `panel/`, `panelsweep/`, `sensors/`, `audio/`,
-`psram/`) are in `platform/esp32/tools/`. `sim/lvgl.sh` and the pulse sim are in `apps/esp32/sim/`,
-the shared shims (`sim/include/`) in `platform/esp32/sim/`. Host checks are split between
-`platform/esp32/host/` and `apps/esp32/host/`. The host-fed blitter (`app/`, `src/anchor_pulse.c`,
-`sim/run.sh`) is in `apps/esp32/legacy/`.
+`platform/esp32/src/`. The bring-up sketches that remain (`probe/`, `sensors/`, `audio/`) are in
+`platform/esp32/tools/`; `panel/`, `panelsweep/` and `psram/` were deleted. `sim/lvgl.sh` and the
+pulse sim are in `apps/esp32/sim/`, the shared shims (`sim/include/`) in `platform/esp32/sim/`. Host
+checks are split between `platform/esp32/host/` and `apps/esp32/host/`. The host-fed blitter
+(`app/`, `src/anchor_pulse.c`, `sim/run.sh`), its binary pixel protocol and the host adapters
+(`esp32.ts`, `esp32-wire.ts`, `esp32-serial.ts`) were removed in December 2026. The sections below
+that describe them are the design record; the code is in the git history.
 
 The ambient screen has an Explore button. Explore lists trending tokens, opens a token's price,
 24h change, volume, and full identity, and links to the configured portfolio and Wi-Fi settings.

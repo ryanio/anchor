@@ -36,6 +36,11 @@ jobs:
       - name: Contrast meets WCAG AA
         run: node scripts/check-contrast.ts
 
+      # AGENTS.md, "Layout and the layering rule": platform/ includes nothing from opensea/ or apps/,
+      # and opensea/ imports nothing from apps/.
+      - name: Layers depend downward only
+        run: node scripts/check-layers.ts
+
       - name: Lint and format
         run: npm run lint
 
@@ -87,9 +92,8 @@ jobs:
           echo "::error::no working SVG rasteriser after install — the devices paint tests would skip silently"
           exit 1
 
-      - name: Devices — typecheck and test
+      - name: Stream Deck — typecheck and test
         run: |
-          c++ --version
           npx --prefix apps/streamdeck tsc --noEmit --project apps/streamdeck
           npm test --prefix apps/streamdeck
 

@@ -3,9 +3,11 @@
 ## Current independent app runtime
 
 The supported target is the Cardputer ADV Anchor profile described in
-[device development](device-development.md). The USB surface protocol discussed later in this
-historical design document is not the handheld app's runtime. The device joins Wi-Fi through Flint
-and reads OpenSea directly.
+[device development](device-development.md). The device joins Wi-Fi through Flint and reads OpenSea
+directly. The USB surface protocol this design document describes later (the NDJSON link, the
+`hello`, `frame` and `key` messages, and the host adapter `apps/streamdeck/src/adapters/cardputer.ts`)
+was removed in December 2026; those sections are kept as the record of the design, and the code is
+in the git history.
 
 Anchor uses one persistent background worker and one request slot. The main loop owns rendered
 state; the worker copies a finished result under a short lock. Leaving Anchor, closing an unfinished
@@ -610,7 +612,7 @@ reproducible build is the point.
 ### Where firmware lives
 
 **Decided: the app is in `apps/cardputer/`, the platform is in `platform/cardputer/`.**
-`apps/cardputer/` holds the views, the host link, the simulator's half of that link and the menu art.
+`apps/cardputer/` holds the views, the on-device reader, its simulator stand-in and the menu art.
 `platform/cardputer/` is flint. `apps/cardputer/platformio.ini` is the whole of the glue, and it
 reaches flint through `apps/cardputer/flint`, a symlink to `../../platform/cardputer` that keeps every
 PlatformIO source pattern pointing down from the project, which is flint.ini's first rule.
@@ -687,8 +689,8 @@ Three things flint grew earlier, when the app was still inside it, were friction
 platform rather than working around in the view, and they stayed behind when the view left:
 `ui::clip`; an `asciify` that folds an em dash to a hyphen rather than dropping it, since Anchor
 writes one wherever it has no reading; and profiles. The host link went the other way. It was
-flint's `cable.*` while Anchor lived there and it is Anchor's now, because only Anchor speaks it,
-and a transport with one speaker belongs with the speaker.
+flint's `cable.*` while Anchor lived there, then Anchor's, and then it was removed with the rest of
+the host path.
 
 ## What the scaffold does today
 

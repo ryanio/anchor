@@ -13,18 +13,25 @@ rendering. Charging or unplugging a cable must not change which apps are availab
 
 | Project | Owns |
 |---|---|
-| [Flint](https://github.com/ryanio/cardputer) | Cardputer hardware, app lifecycle, keyboard, settings, background requests, rendering, simulator |
-| Proposed ESP32 platform | Waveshare drivers, LVGL shell, touch, battery and power, settings, background requests, simulator |
-| Anchor | OpenSea models, parsers, app logic, themes, game rules, and presentations for each device |
+| `platform/cardputer/` (flint) | Cardputer hardware, app lifecycle, keyboard, settings, background requests, rendering, simulator |
+| `platform/esp32/` | Waveshare drivers, LVGL shell, touch, battery and power, settings, simulator shims |
+| `platform/common/` | Generic C++ both boards share: request gate, freshness, number formatting |
+| `opensea/` | OpenSea models, parsers and fixtures (`opensea/core/`), and the data service |
+| `apps/` | App logic, game rules, and presentations for each device |
 
-Prove the ESP32 boundary inside this tree before extracting a public platform repository. Preserve
-the working hardware drivers and their measured constraints during that move. Anchor pins platform
-commits; each platform must build a useful example without Anchor.
+The platforms live in this tree, and `scripts/check-layers.ts` holds them to it in CI: nothing under
+`platform/` includes `opensea/` or `apps/`, and nothing under `opensea/` imports `apps/`. Each
+platform must build a useful example without Anchor; flint's `examples/` are that example for the
+Cardputer.
 
 Share data and behavior across devices. Keep Flint's renderer and LVGL, with layouts suited to their
 different screens and inputs. Apps are compiled into an app pack for this first version.
 
 ## Build order
+
+Done first, in December 2026: Anchor became a layered monorepo (`platform/`, `opensea/`, `apps/`),
+flint was imported from its own repository as plain files, and the USB host links to both devices
+were removed. The steps below build on that layout.
 
 1. Make setup reproducible on macOS and Linux. Pin dependencies, isolate tool state per checkout,
    compile both actual firmware targets in CI, and establish recovery builds. Record each physical

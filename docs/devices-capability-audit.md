@@ -1,5 +1,10 @@
 # Device capability audit: hardware present vs. hardware used
 
+> Written while the Cardputer and the ESP32 were driven by a desktop over USB. Those host links and
+> their adapters (`adapters/cardputer.ts`, `adapters/esp32*.ts`) were removed in December 2026, and
+> both devices now run on their own. The Stream Deck findings still apply; the device findings are a
+> record.
+
 A survey of the three Anchor devices — what each one is physically capable of, what the software
 currently exercises, and the concrete, contract-compatible gap between them. Written after the
 Cardputer and ESP32 both went from "unverified" to running on real hardware in the same session:

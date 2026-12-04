@@ -9,14 +9,8 @@
 # by the binary itself — three lines of header, no library — and converted to PNG here when `magick`
 # is on the PATH, because a PNG is what anybody actually opens.
 #
-# This is `run.sh` pointed at the other firmware, and it is separate rather than a flag on that
-# script for one reason: the two firmwares are two binaries with two `setup()`s and two `loop()`s, and
-# a single build that linked both would need one of them renamed. `run.sh` stays exactly as it was,
-# so the blitter's harness — and `wifi_setup.test.ts`, which drives it — cannot be broken by work on
-# this one.
-#
-# The build is a plain compiler invocation, for the reason `run.sh` gives: `platformio.ini` describes
-# an ESP32-S3 and `arduino-cli` compiles a sketch for a board. The one addition here is that LVGL is
+# The build is a plain compiler invocation because `arduino-cli` compiles a sketch for a board, and
+# this is the same sketch built for the desktop against the shims in platform/esp32/sim. LVGL is
 # ~700 C files, so it is compiled once into an archive and cached — the firmware itself is six
 # translation units and rebuilds in a second, which is the loop that has to stay fast.
 set -euo pipefail
@@ -47,9 +41,8 @@ lvgl_objects="$build/lvgl-objects"
 lvgl_archive="$build/liblvgl.a"
 binary="$build/pulse-lvgl-sim"
 
-# The GFX font, for the same reason `run.sh` needs it: `gfx_sim.cpp` is shared between the two
-# harnesses and transcribes the library's own glyph table rather than copying it. Nothing LVGL draws
-# goes through it — LVGL has its own fonts — but the file will not compile without the macro.
+# The GFX font: `gfx_sim.cpp` transcribes the library's own glyph table rather than copying it.
+# Nothing LVGL draws goes through it — LVGL has its own fonts — but the file will not compile without the macro.
 font=""
 for candidate in \
 	"${ANCHOR_GFX_DIR:-}/font/glcdfont.h" \
@@ -141,7 +134,7 @@ if [ -x "$binary" ]; then
 fi
 
 if [ "$needs_build" = "1" ]; then
-	# `-Werror` on the firmware's own sources, for the reason `run.sh` gives: this is the only place
+	# `-Werror` on the firmware's own sources: this is the only place
 	# they are compiled at all without a board attached, so a warning here is a warning nobody else is
 	# going to see. The shims are held to the same bar.
 	c++ -std=c++17 -Wall -Wextra -Werror -O2 \
@@ -186,7 +179,7 @@ for ((i = 1; i <= $#; i++)); do
 	esac
 done
 
-# A fresh unit unless the scenario says otherwise, exactly as `run.sh` does it. NVS here is a file,
+# A fresh unit unless the scenario says otherwise. NVS here is a file,
 # and one left over from the last run is a device that was already provisioned — which silently skips
 # the first-boot path, including the one screen that opens by itself.
 nvs="$build/sim-nvs-pulse-lvgl.txt"

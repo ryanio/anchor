@@ -35,7 +35,8 @@ Three layers, plus the executor beside them:
 `opensea/` or `apps/`, and nothing under `opensea/` imports from `apps/`. A platform that knows about
 OpenSea cannot be handed to the next app, and an OpenSea layer that knows about a screen cannot be
 shared by the other device. When a platform file seems to need an app's type, the dependency is
-upside down: move the type down, or pass it in.
+upside down: move the type down, or pass it in. `scripts/check-layers.ts` enforces this in CI, from
+`#include` lines and `import`, `export from` and `require` specifiers.
 
 ## Invariants — never trade these away
 
@@ -185,8 +186,6 @@ prose, in the file that discovered them — and then a new file was written with
 - The panel's corners are not on the glass. That clearance has now been measured by eye **three
   times** — `platform/esp32/tools/sensors/sensors.ino` at 20px, `svg.gridMetrics` at 4.5% of the short side, and
   `pulse_wifi.cpp` at 12 and then 20 after a heading came out clipped.
-- `Serial` on the ESP32 *is* the protocol, so nothing may print to it. True of the legacy `apps/esp32/legacy/app/`, not of
-  `pulse/`, and each file has to know which it is.
 - Every flushed rectangle needs an even column. Documented now, in `docs/devices-esp32.md`.
 
 None of these is discoverable by reading a datasheet and none is visible in the code that depends on
@@ -204,10 +203,10 @@ process, no wire protocol carrying pixels or surfaces, no service that has to be
 to be useful. A device somebody is handed works the same on a table at a venue as it does on the
 desk it was built at, because there is no second machine in the picture at all.
 
-This is a correction, and a fair amount of machinery predates it: a binary protocol that ships
-pixels to the ESP32, an NDJSON surface link to the Cardputer, two systemd units, and a browse mode
-built host-side the very day the ESP32 was made independent. Anything still on the wrong side of
-this line is legacy to be removed rather than a design to extend.
+This was a correction. The machinery that predated it (a binary protocol that shipped pixels to the
+ESP32, an NDJSON surface link to the Cardputer, and their host adapters) was removed in December
+2026. A host-side browse mode built the day the ESP32 was made independent is still in
+`apps/streamdeck/src/panel.ts`, because the Stream Deck pages share its code.
 
 **The Stream Deck is the one exception, and for a reason that does not generalise.** It has no
 processor to render with — it is a display and a key matrix on USB — so a host is not a choice there,

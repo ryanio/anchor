@@ -30,13 +30,6 @@ import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  CARDPUTER_FLINT,
-  capabilitiesFor as cardputerCapabilities,
-  slotRects,
-} from "./adapters/cardputer.ts";
-import { capabilitiesFor as esp32Capabilities } from "./adapters/esp32.ts";
-import { PixelFormat } from "./adapters/esp32-wire.ts";
 import { capabilitiesFor as deckCapabilities, GEOMETRIES } from "./adapters/virtual.ts";
 import { loadConfig, type PanelConfig } from "./config.ts";
 import { loadGlyphMetrics } from "./glyphs.ts";
@@ -115,46 +108,6 @@ export const DEVICES: readonly DeviceProfile[] = [
     note: "6 keys at 80×80. Two of the page's eight keys have nowhere to go.",
     capabilities: deckCapabilities(GEOMETRIES.mini ?? { ...FALLBACK_GEOMETRY }),
     columns: GEOMETRIES.mini?.columns ?? 3,
-  },
-  {
-    id: "pulse-amoled",
-    title: "ESP32 pulse — 1.8in AMOLED",
-    note: "One 368×448 screen, no keys. The page becomes a list; the same config, a different shape.",
-    capabilities: esp32Capabilities({
-      version: 1,
-      width: 368,
-      height: 448,
-      format: PixelFormat.Rgb565Le,
-      maxTileBytes: 32768,
-      inputs: ["tap"],
-      deviceId: "review",
-    }),
-    columns: 1,
-    rects: new Map([[SCREEN_SLOT, { x: 0, y: 0, w: 368, h: 448 }]]),
-  },
-  {
-    id: "pulse-round",
-    title: "ESP32 pulse — 1.28in round",
-    note: "240×240, and round in real life. Anything in a corner of this picture is off the glass.",
-    capabilities: esp32Capabilities({
-      version: 1,
-      width: 240,
-      height: 240,
-      format: PixelFormat.Rgb565Le,
-      maxTileBytes: 32768,
-      inputs: [],
-      deviceId: "review",
-    }),
-    columns: 1,
-    rects: new Map([[SCREEN_SLOT, { x: 0, y: 0, w: 240, h: 240 }]]),
-  },
-  {
-    id: "cardputer",
-    title: "M5Stack Cardputer",
-    note: "240×123 of screen above flint's own status bar: an 18px strip and nine 80×35 tiles, butted.",
-    capabilities: cardputerCapabilities(CARDPUTER_FLINT),
-    columns: CARDPUTER_FLINT.columns,
-    rects: slotRects(CARDPUTER_FLINT),
   },
 ];
 
@@ -565,90 +518,6 @@ export const CASES: readonly CaseSpec[] = [
       "at their smallest: check `$48,214` is still legible and that the labels have not collapsed " +
       "into their captions.",
   },
-  {
-    id: "pulse-amoled",
-    category: "Every device",
-    device: "pulse-amoled",
-    state: "ready",
-    page: "portfolio",
-    rotation: 0,
-    title: "ESP32 pulse, 368×448 — the portfolio ambient view",
-    looking:
-      "A big screen with no keys is a display, not a smaller Stream Deck: the portfolio page becomes " +
-      "`pulseDetail`'s stats over a rotating piece of art rather than a list of rows. Check the scrim " +
-      "leaves every line legible over the art behind it, and that the footer's age reading survives " +
-      "at the panel's own font size.",
-  },
-  {
-    id: "pulse-gallery",
-    category: "Every device",
-    device: "pulse-amoled",
-    state: "ready",
-    page: "gallery",
-    rotation: 0,
-    title: "ESP32 pulse — the gallery page as an ambient art frame",
-    looking:
-      "The one piece in rotation, full-bleed, with its own name as the title rather than a row of " +
-      'thumbnails. Check the title never falls back to "Untitled" for a piece that has a name, and ' +
-      "that the scrim still leaves the title readable over a mostly-light piece of art.",
-  },
-  {
-    id: "pulse-grid",
-    category: "Every device",
-    device: "pulse-amoled",
-    // `toggled` rather than `ready`: night light is on in it, so the filled tile of a toggle and the
-    // ring of the selected cell are on the same frame, which is the only way to judge that the two
-    // do not read as each other.
-    state: "toggled",
-    page: "desktop",
-    title: "ESP32 pulse — a page of keys as a grid of tappable tiles",
-    looking:
-      "The page that is a set of things to choose between, on the device you choose with a finger. " +
-      "Three columns of 122×149 is about 10mm a side on this panel, which is the size a thumb " +
-      "actually is — check each tile reads as a target rather than as a label, that the icon and " +
-      "caption sit like they do on a Stream Deck key, and that the accent ring says which cell is " +
-      "selected without being mistakable for the filled tile of a toggle that is on.",
-  },
-  {
-    id: "pulse-grid-pressed",
-    category: "Every device",
-    device: "pulse-amoled",
-    state: "toggled",
-    page: "desktop",
-    pressedGridCell: 1,
-    title: "ESP32 pulse — a cell mid-flash, right after a tap",
-    looking:
-      'A device with no key travel has only this to say "you hit this": a wash across the whole ' +
-      "cell, gone again within PRESS_FLASH_MS. Check it reads as a flash rather than a state — " +
-      "distinct enough from the thin selection ring to notice, gone quickly enough on the real " +
-      "device that it reads as this cell having just been hit rather than a permanent look.",
-  },
-  {
-    id: "pulse-round",
-    category: "Every device",
-    device: "pulse-round",
-    state: "ready",
-    page: "portfolio",
-    rotation: 0,
-    title: "ESP32 pulse, 240×240 round — the corners are not there",
-    looking:
-      "This panel is round in real life, so anything within about 35px of a corner of this square is " +
-      "off the glass. `pulseDetail`'s title, lines and footer are all laid out from `pad`, the same " +
-      "fraction of the panel every other surface uses — check none of them reach into a corner.",
-  },
-  {
-    id: "cardputer",
-    category: "Every device",
-    device: "cardputer",
-    state: "ready",
-    page: "portfolio",
-    rotation: 0,
-    title: "Cardputer — nine 80×35 tiles under an 18px bar",
-    looking:
-      "The smallest surface Anchor paints, and the only one where tiles butt against each other with " +
-      "no gap. Check the status strip at the top does not collide with the first row of tiles, and " +
-      "that a reading at this size is a number rather than a smudge.",
-  },
 
   // ── a day on the deck ─────────────────────────────────────────────────────────────────────────
   {
@@ -746,17 +615,6 @@ export const CASES: readonly CaseSpec[] = [
       "Em dashes with `anchor ready` beside them. This is the frame a cold start shows for a few " +
       "seconds and it must not be mistakable for the no-wallet frame above. Flip between the two.",
   },
-  {
-    id: "no-wallet-pulse",
-    category: "Before it knows anything",
-    device: "pulse-amoled",
-    state: "no-wallet",
-    page: "portfolio",
-    title: "No wallet, on a screen with no strip to say so",
-    looking:
-      "The list has no status strip, so the reason has to survive in the rows themselves. Can a " +
-      "person tell from this screen that nothing is wrong with their money?",
-  },
 
   // ── something is wrong ────────────────────────────────────────────────────────────────────────
   {
@@ -817,17 +675,6 @@ export const CASES: readonly CaseSpec[] = [
       "does own things. Does the page say enough to tell those apart, and does an empty key look " +
       "intentional?",
   },
-  {
-    id: "no-gallery-pulse",
-    category: "When the data is wrong",
-    device: "pulse-amoled",
-    state: "no-gallery",
-    page: "gallery",
-    title: "An empty list, on the screen device",
-    looking:
-      "The list surface has an `empty` message for exactly this. Is it centred, legible, and does it " +
-      "say *why* rather than just that there is nothing?",
-  },
 
   // ── the awkward cases ─────────────────────────────────────────────────────────────────────────
   {
@@ -841,17 +688,6 @@ export const CASES: readonly CaseSpec[] = [
       "`WSTETH·arbitrum-nova` on a 120px key, a 90-character window title on the strip. Truncation is " +
       "correct; truncation that leaves a label saying nothing is not. Is each cut label still " +
       "identifiable, and does the ellipsis sit inside the key rather than on its edge?",
-  },
-  {
-    id: "long-labels-cardputer",
-    category: "The awkward cases",
-    device: "cardputer",
-    state: "long",
-    page: "chains",
-    title: "Long labels at 80×35 — the tightest tile there is",
-    looking:
-      "Where truncation bites hardest. Check nothing overflows its tile into the next one, that the " +
-      "strip at the top is not a row of ellipses, and that a value is still readable.",
   },
   {
     id: "big-numbers",
@@ -877,32 +713,6 @@ export const CASES: readonly CaseSpec[] = [
       "The sixth key is `raised` rather than `ground`. A deck key has no travel, so this tint is the " +
       "only feedback a press gets. Is it visible through a diffuser — that is, obvious here without " +
       "being told which key to look at?",
-  },
-  {
-    id: "grid-long",
-    category: "The awkward cases",
-    device: "pulse-amoled",
-    state: "long",
-    page: "chains",
-    title: "A grid of readings, with every label long",
-    looking:
-      "Six chain readings and two links out, at 122×149 each. A cell is a tile, so the money is " +
-      "`autoSize`d and the caption is `fitEnds`ed — check `arbitrum-nova` is still identifiable " +
-      "after the cut, that no reading has shrunk out of step with the ones beside it, and that " +
-      "nothing overflows into the tile next door.",
-  },
-  {
-    id: "grid-round",
-    category: "The awkward cases",
-    device: "pulse-round",
-    state: "ready",
-    page: "desktop",
-    title: "The same grid on a 240×240 round panel",
-    looking:
-      "Two columns by two rows is all this panel has room for at a legible target size, so four of " +
-      "the page's eight keys are on a second page of the grid rather than squeezed onto this one. " +
-      "The panel is round: check the labels and icons stay well inside the circle, and that a tile " +
-      "whose corner is off the glass still reads as a tile.",
   },
 
   // ── wearing the theme ─────────────────────────────────────────────────────────────────────────
@@ -946,19 +756,6 @@ export const CASES: readonly CaseSpec[] = [
       "The opposite extreme. The tile edge is doing all the work of separating one key from the next. " +
       "Is each key still a shape, or has the grid become one black slab?",
   },
-  {
-    id: "theme-harbor",
-    category: "Wearing the theme",
-    device: "cardputer",
-    state: "ready",
-    page: "portfolio",
-    rotation: 0,
-    theme: "harbor",
-    title: "A theme this repo ships, on the smallest device",
-    looking:
-      "`theme/omarchy/harbor` is ours, so anything wrong here is ours to fix in the palette rather than in " +
-      "the renderer. Check the accent against the tile and the strip against the tiles under it.",
-  },
 
   // ── blanked ───────────────────────────────────────────────────────────────────────────────────
   {
@@ -974,76 +771,19 @@ export const CASES: readonly CaseSpec[] = [
       "portfolio still on it after the lock is a security bug, not a nicety. Anything visible here " +
       "other than the ground is a finding.",
   },
-  {
-    id: "blank-pulse",
-    category: "Blanked by the lock",
-    device: "pulse-amoled",
-    state: "ready",
-    page: "portfolio",
-    blank: true,
-    title: "The pulse display, blanked",
-    looking:
-      "Same rule, and this one matters more: a desk display is the device most likely to be left " +
-      "alone in a room. The outline is the panel edge — nothing inside it should carry a figure.",
-  },
 
   // ── discovery: what is moving, not what is owned ─────────────────────────────────────────────
   {
-    id: "pulse-tokens",
+    id: "deck-tokens",
     category: "Every device",
-    device: "pulse-amoled",
+    device: "deck-plus",
     state: "discovery-ready",
     page: "tokens",
     rotation: 0,
-    title: "ESP32 pulse — a trending token, rotating on the same wall-clock beat as the gallery",
+    title: "Stream Deck + — a trending token, rotating on the same wall-clock beat as the gallery",
     looking:
       "No wallet needed for this page at all. Check the 24h change tone (green up, red down) and " +
       "that a token with a long name does not push the symbol off the title.",
-  },
-  {
-    id: "pulse-nfts",
-    category: "Every device",
-    device: "pulse-amoled",
-    state: "discovery-ready",
-    page: "nfts",
-    rotation: 0,
-    title: "ESP32 pulse — a trending collection",
-    looking:
-      "The NFT-side mirror of pulse-tokens: same rotation, same ambient treatment, no wallet and " +
-      "no configured watchlist needed — this is discovery, not the owned gallery.",
-  },
-
-  // ── contract surfaces ─────────────────────────────────────────────────────────────────────────
-  {
-    id: "contract-detail",
-    category: "Surfaces at their edges",
-    device: "pulse-amoled",
-    state: "ready",
-    title: "`detail` — every field at once, painted directly rather than through a page",
-    looking:
-      "`pulseDetail` never sets a badge or this many lines; this is the shape the contract allows " +
-      "rather than the shape a page asks for today, so a future producer does not discover a collision " +
-      "`svg.ts` never had to handle. Check the footer is whole (never truncated by design), the badge " +
-      "does not collide with the title, and the lines have room to breathe.",
-    frame: () =>
-      new Map<string, Surface>([
-        [
-          SCREEN_SLOT,
-          {
-            kind: "detail",
-            title: "Pudgy Penguin 4821",
-            badge: "held",
-            lines: [
-              { label: "Collection", value: "pudgy-penguins" },
-              { label: "Chain", value: "ethereum" },
-              { label: "Floor", value: "$9,140", tone: "accent" },
-              { label: "Held for", value: "412 days" },
-              { label: "Last sale", value: "$7,880", tone: "negative" },
-            ],
-            footer: "Approval happens on the desktop, never here.",
-          },
-        ],
-      ]),
   },
 ];
 

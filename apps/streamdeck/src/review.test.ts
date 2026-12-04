@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { useFakeProcesses } from "./actions.ts";
 import { loadConfig } from "./config.ts";
-import { keySlot, SCREEN_SLOT } from "./panel.ts";
+import { keySlot } from "./panel.ts";
 import { buildFrame, CASES, DEVICES, deviceCases, STATES } from "./review.ts";
 import { EMPTY_PORTFOLIO } from "./state/anchor.ts";
 import { deviceTokens } from "./tokens.ts";
@@ -91,16 +91,6 @@ describe("a frame built for a case", () => {
     return found;
   };
 
-  test("a screen device gets a grid of cells, on a page pulseDetail does not claim", () => {
-    // Not the "pulse-amoled" case: that one is on the portfolio page, which is `pulseDetail`'s and
-    // renders as "detail" on purpose. "pulse-grid" is the desktop page, which is a set of things to
-    // choose between and becomes boxes big enough to choose one with.
-    const frame = buildFrame(caseNamed("pulse-grid"), config, TOKENS);
-    const surface = frame.get(SCREEN_SLOT);
-    assert.equal(surface?.kind, "grid");
-    assert.ok(surface?.kind === "grid" && surface.cells.length > 0, "an empty grid reviews nothing");
-  });
-
   /**
    * A held key is drawn by rewriting the tile, never by feeding a press through `Panel.handle`.
    * `handle` dispatches the key's action, so a review of the desktop page rendered that way would
@@ -140,6 +130,5 @@ describe("a frame built for a case", () => {
     // The lock is a security property, not a nicety: every adapter clears the panel and drops the
     // backlight, and a frame with a portfolio still in it would be the bug.
     assert.equal(buildFrame(caseNamed("blank-deck"), config, TOKENS).size, 0);
-    assert.equal(buildFrame(caseNamed("blank-pulse"), config, TOKENS).size, 0);
   });
 });

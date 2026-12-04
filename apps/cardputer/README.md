@@ -2,14 +2,14 @@
 
 **The app is here. The platform is [`platform/cardputer`](../../platform/cardputer).**
 
-Anchor runs on the M5Stack Cardputer ADV through **flint**, Ryan's Cardputer firmware. The unit can
-fetch and render public OpenSea discovery data on its own. The USB link is a compatibility path and
-is not required away from a desktop. flint supplies the view contract, status bar, keyboard layer,
-network setup, and a simulator at the real 240x135 geometry. It lives in this repository as plain
+Anchor runs on the M5Stack Cardputer ADV through **flint**, Ryan's Cardputer firmware. The unit
+fetches and renders public OpenSea discovery data on its own, and the USB cable is for flashing it.
+flint supplies the view contract, status bar, keyboard layer, network setup, and a simulator at the
+real 240x135 geometry. It lives in this repository as plain
 files at [`platform/cardputer/`](../../platform/cardputer), imported from
 [github.com/ryanio/cardputer](https://github.com/ryanio/cardputer) at `617f3bf`; that repository is
-archived and holds flint's history up to that commit. Anchor's views, on-device data reader, optional
-host link, simulator fixtures, and menu art live here.
+archived and holds flint's history up to that commit. Anchor's views, on-device data reader,
+simulator fixtures, and menu art live here.
 
 This is a change of mind, and the reasoning is in
 [`docs/devices-cardputer.md`](../../docs/devices-cardputer.md#where-firmware-lives). The short
@@ -24,9 +24,8 @@ apps/cardputer/
 ├── src/floor_guess.cpp higher or lower on the trending list, rules in floor_rules.h
 ├── src/reflex.cpp      the template game to copy
 ├── host/               host C++ checks, run by scripts/firmware-host.test.ts
-├── src/cable.*         the optional host link over USB C
 ├── src/art.h           generated, the menu icon flint's atlas no longer carries
-├── sim/cable_sim.cpp   the same link in the simulator, replaying a real capture
+├── sim/standalone_sim.cpp  the on-device reader in the simulator, over captured responses
 └── flint -> ../../platform/cardputer   a symlink: menu, ui, keyboard, store, simulator
 ```
 
@@ -128,43 +127,22 @@ The view contract (the five hooks, the status bar, keys, colours, storage) is in
 ## Looking at it without hardware
 
 The simulator is flint's. It runs Anchor's real view against M5GFX's SDL panel driver at the real
-geometry. Captured fixtures stand in for network and optional host input, so it needs no hardware or
-credential.
+geometry. Captured fixtures stand in for the network, so it needs no hardware or credential.
 
 ```bash
 node scripts/device.ts sim cardputer
 ```
 
-## Driving it from here
-
-```bash
-node apps/streamdeck/src/cli.ts --cardputer                 # find one, and make it prove what it is
-node apps/streamdeck/src/cli.ts --cardputer /dev/ttyACM0    # or name the port
-node apps/streamdeck/src/cli.ts --list                      # what is attached
-```
-
-`--cardputer` with no path waits for the device's `hello` before it paints anything. Every ESP32-S3
-with native USB enumerates through the same Espressif JTAG/serial descriptor whatever is running on
-it, so a matching port name identifies a chip family and not a device — the board on this desk that
-looked exactly like a Cardputer turned out to be an unrelated N16R8 devkit.
-
 ## Regenerating what is generated
 
-Two files here come out of flint's own tools and are never hand edited.
+One file here comes out of flint's own tools and is never hand edited.
 
 ```bash
 # the menu icon. flint's atlas has no Anchor id, so the app carries the bitmap
 cd ../../platform/cardputer && python3 tools/icons/generate.py \
     --pack anchor:ANCHOR:32 --namespace anchorart --out ../../apps/cardputer/src/art.h
 
-# the simulator's capture: real bytes off this adapter, not a hand typed approximation
-node scripts/cardputer-session.ts --page portfolio
 ```
-
-The capture goes into the `SESSION` literal in `sim/cable_sim.cpp`. Taking it under a different
-Omarchy theme gives a different, equally valid capture; the one in the tree was taken with the data
-service stopped, which is worth seeing on its own — every reading is a dash rather than a zero,
-because a zero is a reading and there is nothing to read.
 
 C++ here follows flint's `.clang-format`, symlinked as `.clang-format`, and flint pinned
 clang-format 21.1.2 in its own CI. Newer releases disagree about the aligned string tables in
@@ -177,13 +155,11 @@ emscripten bundle that Anchor's lint rules report 594 errors in, none of them an
 ## What is not verified
 
 CI compiles the ADV target and checks the real `view`, `ui`, and `store` code in the simulator. The
-simulator cannot measure the physical keyboard, USB throughput, radio behavior, battery life, or the
+simulator cannot measure the physical keyboard, radio behavior, battery life, or the
 panel's appearance in a room. Those require a Cardputer ADV.
 
 | Half | Where |
 |---|---|
-| The wire protocol | [`docs/devices-cardputer.md`](../../docs/devices-cardputer.md) |
-| The host end | [`apps/streamdeck/src/adapters/cardputer.ts`](../streamdeck/src/adapters/cardputer.ts) |
-| A capture for the simulator | [`scripts/cardputer-session.ts`](../../scripts/cardputer-session.ts) |
+| The design | [`docs/devices-cardputer.md`](../../docs/devices-cardputer.md) |
 | The device end | this directory |
 | The platform | `platform/cardputer/`, and its `docs/APPS.md` |

@@ -891,6 +891,19 @@ prints: `[ok]` rather than enter, `[del]`, `[esc]`, `[tab]`, `[fn]`, and capital
   Anchor. flint's carousel also stopped wrapping below four views while the selection wrapped
   anyway, which left a three-view unit selecting the first card without moving the strip.
 
+### Removed
+
+The USB host links to the Cardputer and the ESP32 are gone. Both devices fetch and draw on their own,
+and the cable is for flashing them. That removes the ESP32's binary pixel protocol and the firmware
+that blitted it, the Cardputer's NDJSON surface link (its `hello`, the host-fed screen and the
+simulator's replayed capture), the host adapters behind `anchor-devices --cardputer` and `--esp32`,
+and `scripts/cardputer-session.ts`. The Stream Deck keeps its host, because it has no processor to
+render with. The device review no longer draws Stream Deck pages at ESP32 or Cardputer sizes. Three
+ESP32 bring-up sketches went with the blitter (`panel`, `panelsweep`, `psram`); `probe`, `sensors`
+and `audio` stay in `platform/esp32/tools/`. The Cardputer firmware is about 17 KB smaller in flash
+and 14 KB in RAM. CI now checks that `platform/` includes nothing from `opensea/` or `apps/`, and
+that `opensea/` imports nothing from `apps/`.
+
 ### Known limitations
 
 - **The wallet-token exchange has never been run end to end.** Its request and response shapes are
