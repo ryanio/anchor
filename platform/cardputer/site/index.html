@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flint: custom firmware for a Cardputer ADV</title>
+<meta name="description" content="flint is custom firmware for the M5Stack Cardputer ADV: ten apps on a 240x135 screen, no accounts, no API keys, and it runs in your browser.">
+<meta property="og:title" content="flint: custom firmware for a Cardputer ADV">
+<meta property="og:description" content="Ten apps on a 240x135 screen. No accounts, no API keys, and the real firmware runs in your browser.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="flint">
+<meta property="og:url" content="https://ryanio.github.io/cardputer/">
+<meta property="og:image" content="https://ryanio.github.io/cardputer/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="flint: custom firmware for a Cardputer ADV">
+<meta name="twitter:description" content="Ten apps on a 240x135 screen. No accounts, no API keys, and the real firmware runs in your browser.">
+<meta name="twitter:image" content="https://ryanio.github.io/cardputer/img/og.png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+  :root {
+    /* One accent, three surfaces, two text weights. Everything else on the
+       page is the device's own colours, which are the exception on purpose.
+       Lightness is in OKLCH so the ramp stays even to the eye. */
+    --bg:      oklch(0.145 0.006 285);
+    --surface: oklch(0.205 0.008 285);
+    --line:    oklch(0.30 0.008 285);
+    --text:    oklch(0.96 0.003 285);   /* 16:1 on --bg */
+    --dim:     oklch(0.76 0.008 285);   /* 8.4:1 on --bg, still quiet */
+    --accent:      oklch(0.76 0.15 45);
+    --accent-soft: oklch(0.62 0.13 45);
+    --on-accent:   oklch(0.22 0.06 45);
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 17px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 0 24px; }
+  a { color: var(--accent); }
+  h1, h2 { line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 12px; }
+  h2 { font-size: 1.35rem; }
+  p { margin: 0 0 14px; }
+  .dim { color: var(--dim); }
+  section { padding: 48px 0; border-top: 1px solid var(--line); }
+
+  header { position: relative; padding: 68px 0 30px; }
+  /* Full viewport width, so there is no seam beside the first character, and
+     masked at both edges so the art fades out instead of ending. */
+  header svg.art {
+    position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+    width: 100vw; height: 100%; z-index: 0; pointer-events: none;
+    -webkit-mask-image: radial-gradient(120% 100% at 68% 40%, #000 30%, transparent 78%);
+    mask-image: radial-gradient(120% 100% at 68% 40%, #000 30%, transparent 78%);
+  }
+  header > *:not(svg) { position: relative; z-index: 1; }
+  header h1 mark { background: none; color: var(--accent); }
+  .kicker {
+    font: 600 11px/1 var(--mono);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 18px;
+  }
+  header h1 { font-size: clamp(2rem, 5.6vw, 3rem); max-width: 24ch; }
+  header p { color: var(--dim); max-width: 52ch; font-size: 1.05rem; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+  .btn {
+    display: inline-block; padding: 10px 16px; border-radius: 8px;
+    font: 600 14px/1 system-ui, sans-serif; text-decoration: none;
+    border: 1px solid var(--line); color: var(--text);
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #17110d; }
+
+  /* The device, drawn after the real ADV: light shell, dark base, and a
+     keyboard whose keycaps are coloured the way the unit's are. */
+  .device {
+    max-width: 620px;
+    background: linear-gradient(#f0f0ec, #cfcfc9 62%, #b9b9b3);
+    border-radius: 16px;
+    padding: 12px 12px 10px;
+    box-shadow:
+      0 2px 0 #9a9a95, 0 10px 0 #2b2b2e, 0 12px 2px #1b1b1e,
+      0 34px 60px rgba(0, 0, 0, 0.6),
+      inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  }
+  .deck { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; padding: 0 2px; }
+  .brand { font: 700 10px/1.15 var(--mono); color: #2a2a2e; letter-spacing: 0.04em; }
+  .brand span { display: block; font-weight: 600; font-size: 8px; color: #6c6c70; }
+  .brand::before {
+    content: ""; display: inline-block; vertical-align: middle;
+    width: 7px; height: 7px; margin-right: 5px;
+    border-left: 2px solid var(--accent); border-top: 2px solid var(--accent);
+  }
+  .module {
+    margin-left: auto; display: flex; gap: 2px; align-items: center;
+    padding: 3px 5px; border-radius: 3px; background: #1e1e22;
+  }
+  .module i { width: 3px; height: 9px; border-radius: 1px; display: block; }
+  .screw {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 32%, #cfcfca, #85857f 60%, #6a6a64);
+    box-shadow: inset 0 0 0 1px #9a9a94;
+  }
+  .well {
+    position: relative; background: #000;
+    border-radius: 4px; padding: 5px;
+    box-shadow: inset 0 0 0 2px #16161a, 0 1px 0 rgba(255, 255, 255, 0.6);
+    overflow: hidden;
+  }
+  .well canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; border-radius: 2px; }
+  .boot {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    background: rgba(6, 6, 8, 0.86); color: #fff;
+    border: 0; cursor: pointer; font: 600 15px/1 system-ui, sans-serif;
+  }
+  .boot:hover { background: rgba(6, 6, 8, 0.72); }
+
+  .keyboard { display: grid; grid-template-rows: repeat(4, 1fr); gap: 3px; margin-top: 10px; }
+  .krow { display: grid; grid-template-columns: repeat(14, 1fr); gap: 3px; }
+  .keyboard button {
+    aspect-ratio: 1 / 0.86;
+    border: 0; border-radius: 3px;
+    font: 700 11px/1 var(--mono);
+    cursor: pointer; padding: 0; overflow: hidden;
+    background: #f6f6f2; color: #1d1d20;
+    box-shadow: 0 1.5px 0 #8f8f89, inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+  /* The four arrows and enter are how anything gets driven, so they read from
+     across the room rather than being one grey key among fifty six. */
+  .keyboard button[data-role="nav"] {
+    background: #ffd9c8; color: #6d2f14; font-size: 14px;
+    box-shadow: 0 1.5px 0 #c98f6e, inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+  .keyboard button[data-role="enter"] {
+    background: var(--accent); color: var(--on-accent); font-size: 12px;
+    box-shadow: 0 1.5px 0 var(--accent-soft), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  }
+  .keyboard button[data-tone="dark"] { background: #26262a; color: #eaeae6; box-shadow: 0 1.5px 0 #101012; }
+  .keyboard button[data-tone="orange"] { background: var(--accent); color: #24140c; box-shadow: 0 1.5px 0 #b5522e; }
+  .keyboard button[data-tone="blue"] { background: #4f7fe0; color: #0e1626; box-shadow: 0 1.5px 0 #33549a; }
+  .keyboard button[data-tone="green"] { background: #43b96a; color: #0d2415; box-shadow: 0 1.5px 0 #2c7a46; }
+  .keyboard button:active { transform: translateY(1px); box-shadow: none; }
+  .keyboard button:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  .legend { font: 12px/1.7 var(--mono); color: var(--dim); margin-top: 12px; }
+
+  .sources { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(255px, 1fr)); }
+  .source { display: flex; gap: 13px; align-items: flex-start; }
+  .source .mark {
+    width: 34px; height: 34px; border-radius: 9px; flex: none;
+    background: var(--surface); border: 1px solid var(--line);
+    display: grid; place-items: center;
+  }
+  .source .mark img { width: 19px; height: 19px; }
+  .source .mark img.brand { width: 22px; height: 22px; border-radius: 5px; }
+  .source b { display: block; font-size: 1rem; }
+  .source span { color: var(--dim); font-size: 0.92rem; }
+
+  ul.rules { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+  ul.rules li { color: var(--dim); font-size: 0.95rem; padding-left: 16px; border-left: 2px solid var(--line); }
+  ul.rules b { color: var(--text); font-weight: 600; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+  td { padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--dim); }
+  td:first-child { color: var(--text); width: 30%; padding-right: 14px; }
+
+  pre {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+    padding: 12px 14px; overflow-x: auto; font: 13px/1.6 var(--mono); margin: 0;
+  }
+
+  footer { padding: 40px 0 64px; border-top: 1px solid var(--line); color: var(--dim); font-size: 0.88rem; }
+  footer a { color: var(--dim); }
+  footer .fine { font-size: 0.8rem; margin-top: 14px; }
+
+  @media (max-width: 640px) {
+    .keyboard button { font-size: 9px; }
+    .keyboard button[data-role="nav"] { font-size: 11px; }
+    section { padding: 36px 0; }
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+<header>
+  <svg class="art" viewBox="0 0 900 320" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <radialGradient id="glow" cx="24%" cy="34%" r="54%">
+        <stop offset="0%" stop-color="#ff7f50" stop-opacity="0.20"/>
+        <stop offset="100%" stop-color="#ff7f50" stop-opacity="0"/>
+      </radialGradient>
+      <pattern id="pix" width="10" height="10" patternUnits="userSpaceOnUse">
+        <rect width="1" height="1" fill="#ffffff" opacity="0.09"/>
+      </pattern>
+    </defs>
+    <rect width="900" height="320" fill="url(#pix)"/>
+    <rect width="900" height="320" fill="url(#glow)"/>
+    <g opacity="0.55" transform="translate(600 40) skewY(-6)">
+      <rect x="0" y="0" width="250" height="150" rx="12" fill="#17171c" stroke="#33333d"/>
+      <rect x="13" y="12" width="224" height="86" rx="4" fill="#050506" stroke="#2b2b33"/>
+      <rect x="95" y="22" width="60" height="60" rx="5" fill="#ff7f50" opacity="0.9"/>
+      <g fill="#22222a">
+        <rect x="27" y="33" width="38" height="38" rx="4"/>
+        <rect x="185" y="33" width="38" height="38" rx="4"/>
+      </g>
+      <g fill="#33333d">
+        <rect x="108" y="88" width="34" height="4" rx="2"/>
+      </g>
+      <g fill="#26262e">
+        <rect x="13" y="106" width="224" height="8" rx="2"/>
+        <rect x="13" y="118" width="224" height="8" rx="2"/>
+        <rect x="13" y="130" width="224" height="8" rx="2"/>
+      </g>
+    </g>
+  </svg>
+
+  <div class="kicker">flint &nbsp;·&nbsp; M5Stack Cardputer ADV</div>
+  <h1>Custom firmware for a pocket computer, wired to <mark>open APIs</mark>.</h1>
+  <p>flint runs Coral scores, Bankr agents, GlyphBots, Voxels photos and live gas,
+  plus a drum machine, something to breathe with, and a marble maze you steer by
+  tipping the unit. Ten apps on a 240x135 screen, no accounts and no keys. The
+  one below is the real firmware.</p>
+  <div class="actions">
+    <a class="btn primary" href="#run">Run it</a>
+    <a class="btn" href="https://github.com/ryanio/cardputer">GitHub</a>
+  </div>
+</header>
+
+<section id="run">
+  <h2>The real firmware, in your browser</h2>
+  <p class="dim">Compiled to WebAssembly from the same sources the device builds from. The keyboard works, and so does the accelerometer.</p>
+
+  <div class="device">
+    <div class="deck">
+      <div class="brand"><span>CARDPUTER</span>ADV</div>
+      <div class="screw"></div>
+      <div class="module" aria-hidden="true">
+        <i style="background:#e8534f"></i><i style="background:#f2a33c"></i>
+        <i style="background:#f7e463"></i><i style="background:#57c15f"></i>
+        <i style="background:#4f9de8"></i><i style="background:#a86fe0"></i>
+      </div>
+    </div>
+    <div class="well">
+      <canvas id="screen" width="240" height="135"></canvas>
+      <button id="boot" class="boot">Start</button>
+    </div>
+    <div class="keyboard" id="keyboard"></div>
+  </div>
+
+  <p class="legend">
+    <b>1</b> to <b>9</b> and <b>0</b> open an app &nbsp;·&nbsp; the four tinted keys are the
+    arrows &nbsp;·&nbsp; <b>enter</b> chooses &nbsp;·&nbsp; <b>esc</b> backs out of anything
+    <br>move the mouse over the screen to tip the unit, hold the button to shake it: the
+    menu, the maze and the glyphs all read the accelerometer
+  </p>
+</section>
+
+<section>
+  <h2>Ten apps</h2>
+  <div class="sources">
+    <div class="source">
+      <div class="mark"><img src="img/icons/waves.svg" alt=""></div>
+      <div><b>Reef</b><span>Cycle the tokens Coral just graded, ranked by the day's movers or by whose call ran furthest. Every card names whoever called it first and the cap they called it at, so the multiple since is a number and not a claim. Still keeps the guessing game.</span></div>
+    </div>
+    <div class="source">
+      <div class="mark"><img src="img/icons/landmark.svg" alt=""></div>
+      <div><b>Bankr</b><span>The agent leaderboard by market cap and weekly revenue. Nearly all of them carry a token, so Coral scores it right beside the name.</span></div>
+    </div>
+    <div class="source">
+      <div class="mark"><img src="img/icons/bot.svg" alt=""></div>
+      <div><b>Bot</b><span>A GlyphBot is four lines of Unicode, not a picture. Drawn from its own Unicode, with the faction, mission and abilities behind it.</span></div>
+    </div>
+    <div class="source">
+      <div class="mark"><img src="img/icons/camera.svg" alt=""></div>
+      <div><b>Womp</b><span>Photos taken inside Voxels, newest first, walk back through them one at a time. 128KB of JPEG decoded straight to the panel.</span></div>
+    </div>
+    <div class="source">
+      <div class="mark"><img src="img/icons/fuel.svg" alt=""></div>
+      <div><b>Gas</b><span>Base fee big, three tiers under it, a 24 hour sparkline, and a rising arpeggio when gas drops under a number you typed.</span></div>
+    </div>
+    <div class="source">
+      <div class="mark"><img src="img/icons/music.svg" alt=""></div>
+      <div><b>Beat</b><span>An eight step drum machine that starts with a beat already in it. Keys 1 to 8 are the steps, space plays, no musical training required.</span></div>
+    </div>
+    <div class="source">
+      <div class="mark"><img src="img/icons/wind.svg" alt=""></div>
+      <div><b>Calm</b><span>Box, 4-7-8, coherent and belly breathing, paced by a ring you watch instead of a number you count, with a soft tone on the turns.</span></div>
+    </div>
+    <div class="source">
+      <div class="mark"><img src="img/icons/cloud-rain.svg" alt=""></div>
+      <div><b>Rain</b><span>The 105 characters a GlyphBot is drawn from, poured out of the box. Tip the unit and they pour with it, shake it and they come back as a new set.</span></div>
+    </div>
+    <div class="source">
+      <div class="mark"><img src="img/icons/route.svg" alt=""></div>
+      <div><b>Maze</b><span>A marble steered by tipping the unit, over three mazes dug fresh every run. A shake shoves it out of a corner and costs two seconds.</span></div>
+    </div>
+    <div class="source">
+      <div class="mark"><img src="img/icons/settings.svg" alt=""></div>
+      <div><b>Setup</b><span>Scan, pick, type the passphrase. The network lives on the unit, so one you were handed joins yours and never carried the last owner's.</span></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Rules it keeps</h2>
+  <ul class="rules">
+    <li><b>Every screen has a way out.</b> The loop takes the backtick before any view sees it.</li>
+    <li><b>No secrets on the device.</b> Every source is public, so there is nothing to leak.</li>
+    <li><b>WiFi is typed on the unit.</b> One you were given joins your network, not the last owner's.</li>
+    <li><b>A score carries its caveats.</b> Coral's name and its limits ship with the number.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Hardware</h2>
+  <table>
+    <tr><td>Board</td><td>Cardputer ADV, ESP32-S3FN8, 8MB flash, 320KB RAM</td></tr>
+    <tr><td>Screen</td><td>240x135. Four lines of large text, eight small</td></tr>
+    <tr><td>Input</td><td>56 keys over a TCA8418</td></tr>
+    <tr><td>Extras</td><td>IMU, 1W speaker, mic, microSD, 1750mAh</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>On your machine</h2>
+  <p class="dim">The desktop build takes its own screenshots, one per scripted key, so a change to a screen gets checked without anyone watching a window.</p>
+<pre>brew install sdl2
+pio run -e sim -t exec -a --tour</pre>
+</section>
+
+<footer>
+  <p>
+    <a href="https://github.com/ryanio/cardputer">github.com/ryanio/cardputer</a> &nbsp;·&nbsp;
+    <a href="https://0xcoral.com">Coral</a> &nbsp;·&nbsp;
+    <a href="https://bankr.bot">Bankr</a> &nbsp;·&nbsp;
+    <a href="https://www.glyphbots.com">GlyphBots</a> &nbsp;·&nbsp;
+    <a href="https://www.voxels.com">Voxels</a> &nbsp;·&nbsp;
+    <a href="https://gwei.ryanio.com">gwei</a>
+  </p>
+  <p class="fine">
+    Voxels and Bankr are other people's projects, and this is an unaffiliated client
+    for their public APIs. A Coral score is not a price target, an audit, or a
+    trading recommendation.
+  </p>
+</footer>
+
+</div>
+
+<script>
+  // The panel is 240x135 and so is the canvas. CSS scales it, so the pixels
+  // stay square instead of being smoothed into mush.
+  var panel = document.getElementById('screen');
+  var paint = panel.getContext('2d');
+  var frame = paint.createImageData(240, 135);
+  var ready = false;
+  var press = function () {};
+
+  window.coralBlit = function (heap, pointer, width, height) {
+    var rgb = heap.subarray(pointer, pointer + width * height * 3);
+    var rgba = frame.data;
+    for (var i = 0, j = 0; i < width * height; i++, j += 3) {
+      rgba[i * 4] = rgb[j];
+      rgba[i * 4 + 1] = rgb[j + 1];
+      rgba[i * 4 + 2] = rgb[j + 2];
+      rgba[i * 4 + 3] = 255;
+    }
+    paint.putImageData(frame, 0, 0);
+  };
+
+  // The ADV's own layout: four rows of fourteen, labelled like the keycaps.
+  var ROWS = [
+    [['`', 'esc', 'orange'], ['1', '', 'dark'], ['2', '', 'dark'], ['3', '', 'dark'], ['4', '', 'dark'],
+     ['5', '', 'dark'], ['6', '', 'dark'], ['7', '', 'dark'], ['8', '', 'dark'], ['9', '', 'dark'],
+     ['0', '', 'dark'], ['-', '', 'dark'], ['=', '', 'dark'], ['\b', 'del', 'dark']],
+    [['\t', 'tab'], ['q'], ['w'], ['e'], ['r'], ['t'], ['y'], ['u'], ['i'], ['o'], ['p'], ['['], [']'], ['\\']],
+    [['', 'fn', 'orange'], ['', 'Aa', 'blue'], ['a'], ['s'], ['d'], ['f'], ['g'], ['h'], ['j'], ['k'],
+     ['l'], [';', '\u2191', 'nav'], ["'"], ['\n', '\u21b5', 'enter']],
+    [['', 'ctrl'], ['', 'opt', 'green'], ['', 'alt'], ['z'], ['x'], ['c'], ['v'], ['b'], ['n'], ['m'],
+     [',', '\u2190', 'nav'], ['.', '\u2193', 'nav'], ['/', '\u2192', 'nav'], [' ', '', 'dark']]
+  ];
+
+  var keyboard = document.getElementById('keyboard');
+  ROWS.forEach(function (row) {
+    var line = document.createElement('div');
+    line.className = 'krow';
+    row.forEach(function (key) {
+      var button = document.createElement('button');
+      button.textContent = key[1] || key[0];
+      if (key[0]) { button.setAttribute('data-key', key[0]); }
+      if (key[2] === 'nav' || key[2] === 'enter') {
+        button.setAttribute('data-role', key[2]);
+      } else if (key[2]) {
+        button.setAttribute('data-tone', key[2]);
+      }
+      line.appendChild(button);
+    });
+    keyboard.appendChild(line);
+  });
+
+  keyboard.addEventListener('click', function (event) {
+    var key = event.target.getAttribute('data-key');
+    if (key && ready) { press(key.charCodeAt(0)); }
+  });
+
+  // Close to a megabyte of wasm, so it loads when someone asks for it.
+  document.getElementById('boot').addEventListener('click', function (event) {
+    var button = event.currentTarget;
+    button.textContent = 'loading';
+    var script = document.createElement('script');
+    script.src = 'sim/coral.js';
+    script.onload = function () {
+      // SDL insists on a canvas for the window it makes. Ours is the one that
+      // gets painted, straight from the panel's framebuffer.
+      CoralSim({ canvas: document.createElement('canvas') }).then(function (module) {
+        press = function (code) { module.ccall('simPress', null, ['number'], [code]); };
+        ready = true;
+        button.remove();
+
+        // The unit has an accelerometer, so the mouse is the wrist: where the
+        // pointer sits over the screen is how far it is tipped, and holding
+        // the button rattles it. SDL cannot see the pointer here, because the
+        // canvas it owns is not the one on the page, so the lean is handed
+        // straight to the firmware instead.
+        var tilt = function (x, y) {
+          module.ccall('simTilt', null, ['number', 'number'], [x, y]);
+        };
+        var shake = function (on) {
+          module.ccall('simShake', null, ['number'], [on ? 1 : 0]);
+        };
+        panel.addEventListener('mousemove', function (event) {
+          var box = panel.getBoundingClientRect();
+          // A canvas with no size on it would divide the lean by zero, and a
+          // gravity of NaN takes every falling thing off the screen at once.
+          if (box.width < 1 || box.height < 1) { return; }
+          tilt((event.clientX - box.left) / box.width * 2 - 1,
+               (event.clientY - box.top) / box.height * 2 - 1);
+        });
+        panel.addEventListener('mouseleave', function () { tilt(0, 0); shake(false); });
+        panel.addEventListener('mousedown', function () { shake(true); });
+        window.addEventListener('mouseup', function () { shake(false); });
+      });
+    };
+    script.onerror = function () { button.textContent = 'could not load it'; };
+    document.head.appendChild(script);
+  });
+</script>
+</body>
+</html>

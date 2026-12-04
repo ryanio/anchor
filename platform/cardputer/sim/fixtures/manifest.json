@@ -1,0 +1,362 @@
+{
+  "_": [
+    "What the simulated network answers, and for which URL. Bodies are real",
+    "captures: tools/apicheck/check.py --save refreshes them from the live",
+    "sources, so a fixture that drifts from the API gets caught by the same",
+    "run that updates it.",
+    "",
+    "A match is the URL with the scheme stripped, compared without regard to",
+    "case, and * stands for any run of characters. First match wins, so put the",
+    "specific route above the general one.",
+    "",
+    "A URL nothing matches fails the fetch with 'no fixture', which is the",
+    "honest answer: the view then draws its own error state, and a demo never",
+    "shows one token's numbers under another token's name. That is why every",
+    "token here is routed by its own address rather than by one wildcard.",
+    "",
+    "tools/fixtures/bundle.py compiles this into sim/src/fixtures.h."
+  ],
+  "routes": [
+    {
+      "match": "gwei.ryanio.com/api/gas/history*",
+      "fixture": "gwei-history"
+    },
+    {
+      "match": "gwei.ryanio.com/api/gas*",
+      "fixture": "gwei-gas"
+    },
+    {
+      "match": "www.glyphbots.com/api/bots/search?limit=*&sort=rarity&cursor=*",
+      "fixture": "glyphbots-search-rare"
+    },
+    {
+      "match": "www.glyphbots.com/api/bots/search?limit=*&sort=rarity",
+      "fixture": "glyphbots-search-common"
+    },
+    {
+      "match": "www.glyphbots.com/api/bots/search?limit=*",
+      "fixture": "glyphbots-search-new"
+    },
+    {
+      "match": "www.glyphbots.com/api/artifacts/recent",
+      "fixture": "glyphbots-recent"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/11111/story",
+      "fixture": "glyphbots-story-11111"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/6950/story",
+      "fixture": "glyphbots-story-6950"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/7/story",
+      "fixture": "glyphbots-story-7"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/42/story",
+      "fixture": "glyphbots-story-42"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/256/story",
+      "fixture": "glyphbots-story-256"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/4242/story",
+      "fixture": "glyphbots-story-4242"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/9999/story",
+      "fixture": "glyphbots-story-9999"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/1/story",
+      "fixture": "glyphbots-story"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/11111",
+      "fixture": "glyphbots-bot-11111"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/6950",
+      "fixture": "glyphbots-bot-6950"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/7",
+      "fixture": "glyphbots-bot-7"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/42",
+      "fixture": "glyphbots-bot-42"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/256",
+      "fixture": "glyphbots-bot-256"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/4242",
+      "fixture": "glyphbots-bot-4242"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/9999",
+      "fixture": "glyphbots-bot-9999"
+    },
+    {
+      "match": "www.glyphbots.com/api/bot/1",
+      "fixture": "glyphbots-bot"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/resolve*",
+      "fixture": "coral-resolve"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/guess/daily*",
+      "fixture": "coral-daily"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/index*",
+      "fixture": "coral-index"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/ethereum/0xb131f4a5*",
+      "fixture": "coral-token-meme"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/base/0x9f86db9f*",
+      "fixture": "coral-token"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/HywDGuEW*",
+      "fixture": "coral-token-daily"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/Ft9jwPQN*",
+      "fixture": "coral-token-ft9jwpqn"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/8ZkUY4EM*",
+      "fixture": "coral-token-8zkuy4em"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/robinhood/0x089a4a*",
+      "fixture": "coral-token-0x089a4a"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/CcWVFqrw*",
+      "fixture": "coral-token-ccwvfqrw"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/bsc/0x218acf*",
+      "fixture": "coral-token-0x218acf"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/robinhood/0xa1a2f9*",
+      "fixture": "coral-token-0xa1a2f9"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/HKUVEQu3*",
+      "fixture": "coral-token-hkuvequ3"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/a756QqTk*",
+      "fixture": "coral-token-a756qqtk"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/score/base/0xc52aedec*",
+      "fixture": "coral-score"
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/score/base/0x5f980dcf*",
+      "fixture": "coral-score-0x5f980dcf"
+    },
+    {
+      "match": "api.bankr.bot/agent-profiles/*",
+      "fixture": "bankr-profile"
+    },
+    {
+      "match": "api.bankr.bot/agent-profiles*",
+      "fixture": "bankr-profiles"
+    },
+    {
+      "match": "www.voxels.com/api/womps.json*",
+      "fixture": "voxels-womps"
+    },
+    {
+      "match": "www.voxels.com/api/womps/81300.json",
+      "fixture": "voxels-womp-81300"
+    },
+    {
+      "match": "www.voxels.com/api/womps/81301.json",
+      "fixture": "voxels-womp-81301"
+    },
+    {
+      "match": "www.voxels.com/api/womps/81302.json",
+      "fixture": "voxels-womp-81302"
+    },
+    {
+      "match": "media.crvox.com/womps/0xe330dc28b47d73884ad88837aecfee1f49ad7e7b/womp_1787066194882_4f58dcb09f559cea97102918422c6c5c.jpg",
+      "fixture": "voxels-image-81302",
+      "binary": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/A2juv28T*",
+      "fixture": "coral-token-a2juv28tgy",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/DPmxFPHY*",
+      "fixture": "coral-token-dpmxfphyvw",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/6QyWUHzo*",
+      "fixture": "coral-token-6qywuhzo9v",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/y8XCoC5c*",
+      "fixture": "coral-token-y8xcoc5c4h",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/robinhood/0x75e99e*",
+      "fixture": "coral-token-0x75e99e4e",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/48CjSLNM*",
+      "fixture": "coral-token-48cjslnmpj",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/DFpnX5Up*",
+      "fixture": "coral-token-dfpnx5upks",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/B4xUM4K9*",
+      "fixture": "coral-token-b4xum4k9js",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/3cuoLYsp*",
+      "fixture": "coral-token-3cuolyspkw",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/5b9E4b8e*",
+      "fixture": "coral-token-5b9e4b8eiw",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/4urqrE1R*",
+      "fixture": "coral-token-4urqre1rau",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/FCvrpVqS*",
+      "fixture": "coral-token-fcvrpvqs8x",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/dgJAJwbB*",
+      "fixture": "coral-token-dgjajwbbkl",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/B6iPFNDC*",
+      "fixture": "coral-token-b6ipfndctn",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/4eNyg56i*",
+      "fixture": "coral-token-4enyg56io8",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/DEho1X84*",
+      "fixture": "coral-token-deho1x84k2",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/FT9SQ9ri*",
+      "fixture": "coral-token-ft9sq9riby",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/robinhood/0xe2808d*",
+      "fixture": "coral-token-0xe2808df4",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/robinhood/0x4c2d0c*",
+      "fixture": "coral-token-0x4c2d0c58",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/ethereum/0x35f897*",
+      "fixture": "coral-token-0x35f897fd",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/6UaFx5Lo*",
+      "fixture": "coral-token-6uafx5lohs",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/3sKhvyBU*",
+      "fixture": "coral-token-3skhvybuxj",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/DZkxhWCv*",
+      "fixture": "coral-token-dzkxhwcvke",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/robinhood/0xfd0361*",
+      "fixture": "coral-token-0xfd036176",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/6na1t1VZ*",
+      "fixture": "coral-token-6na1t1vzzs",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/bsc/0x928661*",
+      "fixture": "coral-token-0x928661e5",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/6YXw6zTJ*",
+      "fixture": "coral-token-6yxw6ztjyy",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/7g2xyrq9*",
+      "fixture": "coral-token-7g2xyrq9fk",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/7aGdbu4M*",
+      "fixture": "coral-token-7agdbu4mme",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/YNiobysT*",
+      "fixture": "coral-token-yniobystkw",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/robinhood/0xe254c4*",
+      "fixture": "coral-token-0xe254c468",
+      "reef": true
+    },
+    {
+      "match": "api.0xcoral.com/api/v1/tokens/solana/DbThmv3y*",
+      "fixture": "coral-token-dbthmv3yey",
+      "reef": true
+    }
+  ]
+}
