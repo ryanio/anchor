@@ -7,18 +7,18 @@
 #     systemctl --user start anchor-service.service
 #     systemctl --user enable --now anchor-service.service
 #
-# by fixed name — see `ACTIONS` in widget/PulseModel.js. A user unit, never a system one: the
+# by fixed name — see `ACTIONS` in apps/widget/PulseModel.js. A user unit, never a system one: the
 # service reads one person's keyring and one person's config, so it has no business running before
 # anybody has logged in, and `systemctl --user` needs no polkit prompt and grants no privilege the
 # user did not already have.
 #
 # Install:
 #   packaged    /usr/lib/systemd/user/anchor-service.service   (see PKGBUILD)
-#   from source ~/.config/systemd/user/anchor-service.service  (see service/README.md)
+#   from source ~/.config/systemd/user/anchor-service.service  (see opensea/service/README.md)
 #
 [Unit]
 Description=Anchor's local read-only OpenSea data service
-Documentation=https://github.com/ryanio/anchor/blob/main/service/README.md
+Documentation=https://github.com/ryanio/anchor/blob/main/opensea/service/README.md
 # Only useful while a desktop is up — the widget is its only consumer — and it should go away with
 # the session rather than outlive it on a shared machine.
 After=graphical-session.target
@@ -42,7 +42,7 @@ RestartSec=5
 #                `full` covers /usr, /boot and /etc, which is what this process has no business in.
 #   IPAddress*   is absent because the service really does make outbound calls to api.opensea.io.
 #                Its *listening* socket is loopback-only, and that is enforced in the code
-#                (service/src/server.ts, HOST) where it can be tested, not here.
+#                (opensea/service/src/server.ts, HOST) where it can be tested, not here.
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=full

@@ -5,7 +5,7 @@ Anchor has two supported independent firmware targets:
 | Target | Hardware build | Desktop simulator |
 |---|---|---|
 | `cardputer` | M5Stack Cardputer ADV Anchor profile | flint and M5GFX with SDL |
-| `esp32` | Waveshare ESP32-S3-Touch-AMOLED-1.8 V2 driver in `pulse/` | LVGL against a 368x448 framebuffer |
+| `esp32` | Waveshare ESP32-S3-Touch-AMOLED-1.8 V2 app in `apps/esp32/pulse/` on `platform/esp32/` | LVGL against a 368x448 framebuffer |
 
 The ESP32 driver is based on one measured V2 unit. The revisions of the other intended units have
 not been observed. Check each back label against the
@@ -31,7 +31,7 @@ before you need it.
    outside the checkout.
 
    ```bash
-   git clone --recurse-submodules https://github.com/ryanio/anchor.git && cd anchor
+   git clone https://github.com/ryanio/anchor.git && cd anchor
    npm ci
    node scripts/device.ts bootstrap cardputer   # or esp32, or all
    ```
@@ -123,7 +123,7 @@ node scripts/device.ts doctor all
 ```
 
 `bootstrap` installs the Arduino CLI and PlatformIO Core versions recorded in
-[`devices/toolchain.json`](../devices/toolchain.json) when they are missing. Arduino CLI is downloaded
+[`platform/toolchain.json`](../platform/toolchain.json) when they are missing. Arduino CLI is downloaded
 from its GitHub release for macOS (Apple Silicon or Intel) or Linux (x86_64 or arm64) and checked
 against the SHA-256 pinned in the manifest before it is unpacked to `.cache/device/bin/arduino-cli`.
 PlatformIO Core is installed with `pip` into `.cache/device/platformio/venv`, using the first of
@@ -138,8 +138,9 @@ on an upgrade, every script in the venv fails to start, and the error names the 
 rather than the missing interpreter. The device command checks for that, says which interpreter is
 gone, and prints the command that recreates the venv. `bootstrap cardputer` rebuilds it in place.
 
-Bootstrap then installs the pinned direct board packages and libraries, vendor source, and Cardputer
-flint submodule. The board packages resolve their compiler support tools as transitive dependencies.
+Bootstrap then installs the pinned direct board packages and libraries and the vendor source. flint,
+the Cardputer platform, is plain files in `platform/cardputer/` and needs nothing fetched. The board
+packages resolve their compiler support tools as transitive dependencies.
 Device toolchain state and board output stay under `.cache/device/`:
 
 - `arduino/` holds Arduino data, downloads, and the user library directory.
@@ -151,7 +152,7 @@ Device toolchain state and board output stay under `.cache/device/`:
   `build/flash/` holds the merged image `flash --full` writes.
 
 The ESP32 simulator keeps its compiled LVGL archive under
-`devices/firmware/esp32/sim/build/`, its existing local compiler cache. CI does not cache either
+`apps/esp32/sim/build/`, its existing local compiler cache. CI does not cache either
 build directory or simulator frames.
 
 Arduino's ESP32 core currently supplies an x86_64 `ctags` helper on macOS. It cannot execute on an
@@ -178,7 +179,7 @@ node scripts/device.ts sim all
 
 Replace `all` with `cardputer` or `esp32` to work on one target. Every command requires exactly one
 target and fails when any requested action is skipped or incomplete. The build command compiles the
-Cardputer ADV `cardputer-adv-anchor` environment and the ESP32 `pulse/` sketch. The simulator command
+Cardputer ADV `cardputer-adv-anchor` environment and the ESP32 `apps/esp32/pulse/` sketch. The simulator command
 runs both programs headlessly and requires each to produce its expected smoke output. The ESP32
 also taps through Explore, a token, Back, Portfolio, and Wi-Fi, checking visible labels on the
 actual LVGL screen, including partial portfolio coverage, a lost feed, and a 32-network scan
@@ -211,7 +212,7 @@ inputs change. Cardputer and ESP32 run as parallel jobs with separate dependency
 inside one target selects that target; shared firmware, toolchain pins, device scripts, and build
 configuration select both. Documentation and known independent workspaces skip compilation.
 Unknown paths or an unavailable Git comparison select both targets. Each cache key includes
-`devices/toolchain.json`, so bootstrap validates the pinned dependency set after a pin changes.
+`platform/toolchain.json`, so bootstrap validates the pinned dependency set after a pin changes.
 Each selected target runs its simulator before the slower physical builds to report failures sooner.
 
 `doctor`, `bootstrap`, `build` and `sim` never upload to hardware; only `flash` does, and it refuses

@@ -5,41 +5,52 @@ export const FIRMWARE_TARGETS = ["cardputer", "esp32"];
 
 const FIRMWARE_INPUTS = new Set([
   ".github/workflows/ci.yml",
-  ".gitmodules",
   ".node-version",
-  "devices/toolchain.json",
+  "platform/toolchain.json",
   "package-lock.json",
   "package.json",
 ]);
 
+// Each board is a platform directory and an app directory. `apps/cardputer/flint` is a symlink into
+// platform/cardputer, so a change to it is a cardputer change like any other path under the app.
+const TARGET_PREFIXES = {
+  cardputer: ["platform/cardputer/", "apps/cardputer/"],
+  esp32: ["platform/esp32/", "apps/esp32/"],
+};
+
+// C++ both boards compile: the generic helpers and the OpenSea layer above them.
+const SHARED_FIRMWARE_PREFIXES = ["platform/common/", "opensea/core/", "opensea/fixtures/"];
+
 const UNRELATED_PREFIXES = [
-  "devices/config/",
-  "devices/src/",
+  "apps/streamdeck/config/",
+  "apps/streamdeck/src/",
+  "apps/widget/",
   "docs/",
   "executor/",
+  "opensea/service/",
   "packaging/",
-  "service/",
   "site/",
   "theme/",
-  "themes/",
-  "widget/",
 ];
 
 const UNRELATED_FILES = new Set([
   ".github/workflows/deploy.yml",
   ".gitignore",
   "biome.json",
-  "devices/.gitignore",
-  "devices/package-lock.json",
-  "devices/package.json",
-  "devices/tsconfig.json",
+  "apps/streamdeck/.gitignore",
+  "apps/streamdeck/package-lock.json",
+  "apps/streamdeck/package.json",
+  "apps/streamdeck/tsconfig.json",
   "LICENSE",
 ]);
 
 export function firmwareTargetsForPath(path) {
-  if (path.startsWith("devices/firmware/cardputer/")) return ["cardputer"];
-  if (path.startsWith("devices/firmware/esp32/")) return ["esp32"];
-  if (path.startsWith("devices/firmware/")) return FIRMWARE_TARGETS;
+  for (const target of FIRMWARE_TARGETS) {
+    if (TARGET_PREFIXES[target].some((prefix) => path === prefix.slice(0, -1) || path.startsWith(prefix))) {
+      return [target];
+    }
+  }
+  if (SHARED_FIRMWARE_PREFIXES.some((prefix) => path.startsWith(prefix))) return FIRMWARE_TARGETS;
   if (path.startsWith("scripts/device")) return FIRMWARE_TARGETS;
   if (FIRMWARE_INPUTS.has(path)) return FIRMWARE_TARGETS;
 

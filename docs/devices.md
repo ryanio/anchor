@@ -120,7 +120,7 @@ faintly readable in a dark room and fully readable to a phone camera.
 
 Blanking once is not enough: nothing may paint while the session is locked. Every repaint in the
 daemon (the tick, a service poll, a fetch landing, a Hyprland event, a key press) goes through
-`Painter` in `devices/src/painter.ts`, which drops them all while locked, waits out a frame already
+`Painter` in `apps/streamdeck/src/painter.ts`, which drops them all while locked, waits out a frame already
 on the wire before it blanks, and paints one fresh frame on unlock. On the ESP32 a COMMIT restores
 the configured backlight, so a single stray frame is a lit portfolio on an empty desk.
 
@@ -132,7 +132,7 @@ be the one surface ignoring the user's choice.
 
 ## Adding a device
 
-1. Implement `AnchorDevice` in `devices/src/adapters/`. Read capabilities *from the device* where
+1. Implement `AnchorDevice` in `apps/streamdeck/src/adapters/`. Read capabilities *from the device* where
    you can — the Stream Deck adapter reads Elgato's `CONTROLS` array rather than keeping a table of
    per-model constants, which is why a Mini or XL works through the same file.
 2. Map the device's native events onto `DeviceInput`.
@@ -152,7 +152,7 @@ by name is still taken at its word, with its own error reported. A unit file pin
 stable `by-id` path, because probing is the right fallback for a person running this by hand and the
 wrong thing for a daemon to rely on twice.
 
-Run the gates: `npm run typecheck` and `npm test` in `devices/`, `npm run lint` at the root.
+Run the gates: `npm run typecheck` and `npm test` in `apps/streamdeck/`, `npm run lint` at the root.
 
 ## Status
 
@@ -160,8 +160,8 @@ Run the gates: `npm run typecheck` and `npm test` in `devices/`, `npm run lint` 
 |---|---|
 | Elgato Stream Deck + | Working. Measured on firmware 2.0.3.5: 8 keys at 120x120, an 800x100 LCD segment, 4 encoders with no display. Input and output verified on hardware. |
 | Other Stream Deck models | Should work — capabilities are read from the device, not hard-coded — but untested. |
-| Waveshare ESP32-S3-Touch-AMOLED-1.8 (V2) | **Working, on the glass.** A 368x448 CO5300 AMOLED on an ESP32-S3 N16R8, driven over USB CDC. The host renders and the device blits: an Anchor surface in the live Omarchy theme appears on the panel. Measured with the panel presenting: a full frame is 23 KB on the wire and ~213ms end to end, a changed reading is 70ms, and an unchanged frame costs zero bytes. It has its own screen-shaped page now — `Panel.pulseDetail`, an ambient view rather than a list of rows. **Touch is claimed but unproven**: a CST820 is on the I2C bus, `firmware/esp32/app/sensors.cpp` reads it, and HELLO now declares `tap` and `swipe` — but the controller has only ever identified itself, never produced a coordinate. **The IMU is proven and deliberately unused**: a QMI8658, measured in `firmware/esp32/sensors/`, wired to no input on purpose — `app/sensors.h` says why. See `devices-esp32.md` and `devices/firmware/esp32/README.md`. |
-| M5Stack Cardputer (ADV) | **Running on hardware.** Flashed, linked over USB CDC, and fixed against the physical unit: writes are chunked to 64 bytes with a pace between them after a burst was dropped before the firmware could drain it, and a frame repaints only the slots it touched after a full-screen redraw read as a blink. The adapter is here and so is the device end: `devices/firmware/cardputer/app/`, built against **flint** (`ryanio/cardputer`), Ryan's Cardputer ADV firmware, vendored as a pinned submodule beside it. Three later additions build and run in flint's simulator but **have not been felt on the unit**: tilt-to-page off flint's `motion::`, a standalone WiFi mode that fetches OpenSea trending when no host is on the cable, and two of flint's own views (Maze, Calm) sharing the menu carousel. See `devices-cardputer.md`. |
+| Waveshare ESP32-S3-Touch-AMOLED-1.8 (V2) | **Working, on the glass.** A 368x448 CO5300 AMOLED on an ESP32-S3 N16R8, driven over USB CDC. The host renders and the device blits: an Anchor surface in the live Omarchy theme appears on the panel. Measured with the panel presenting: a full frame is 23 KB on the wire and ~213ms end to end, a changed reading is 70ms, and an unchanged frame costs zero bytes. It has its own screen-shaped page now — `Panel.pulseDetail`, an ambient view rather than a list of rows. **Touch is claimed but unproven**: a CST820 is on the I2C bus, `platform/esp32/src/sensors.cpp` reads it, and HELLO now declares `tap` and `swipe` — but the controller has only ever identified itself, never produced a coordinate. **The IMU is proven and deliberately unused**: a QMI8658, measured in `platform/esp32/tools/sensors/`, wired to no input on purpose — `platform/esp32/src/sensors.h` says why. See `devices-esp32.md` and `platform/esp32/README.md`. |
+| M5Stack Cardputer (ADV) | **Running on hardware.** Flashed, linked over USB CDC, and fixed against the physical unit: writes are chunked to 64 bytes with a pace between them after a burst was dropped before the firmware could drain it, and a frame repaints only the slots it touched after a full-screen redraw read as a blink. The adapter is here and so is the device end: `apps/cardputer/`, built against **flint** (`ryanio/cardputer`), Ryan's Cardputer ADV firmware, which lives in `platform/cardputer/`. Three later additions build and run in flint's simulator but **have not been felt on the unit**: tilt-to-page off flint's `motion::`, a standalone WiFi mode that fetches OpenSea trending when no host is on the cable, and two of flint's own views (Maze, Calm) sharing the menu carousel. See `devices-cardputer.md`. |
 
 The Anchor pages render real readings now, not just reachability: a portfolio total with its token
 and NFT split, PnL over the timeframe a dial scrubs, per-chain shares, held pieces, and trending
@@ -169,4 +169,4 @@ tokens and collections from the discovery routes. That was measured against real
 real cached art on the devices themselves rather than reasoned about — the caution it replaces was
 written when `/portfolio/value`'s shape had only been read out of the SDK, and this project has
 already spent an afternoon on a plausible number taken for a true one. The envelope's `meta` —
-`fetchedAt`, `ageSeconds`, `stale` — is read from `service/src` and is what provenance is drawn from.
+`fetchedAt`, `ageSeconds`, `stale` — is read from `opensea/service/src` and is what provenance is drawn from.

@@ -152,12 +152,12 @@ Each workspace keeps its own `node_modules`: run `npm ci` at the root and in
 `service`, `executor` and `devices` first. There is no root `test` script.
 
 1. Run the smallest owner and sibling tests: `node --test <file>` from the
-   owning workspace, or the workspace suite: `npm test --prefix service`
+   owning workspace, or the workspace suite: `npm test --prefix opensea/service`
    (likewise `executor`, `devices`, `widget`) and `node --test scripts/`.
    The devices paint tests need a working SVG rasteriser (ImageMagick plus
    `rsvg-convert`); without one they fail or skip, so check the pass count.
-   `devices/src/*.test.ts` also compiles and runs the C++ tests in
-   `devices/firmware/common/` with the host `c++`.
+   `apps/streamdeck/src/*.test.ts` also compiles and runs the C++ tests in
+   `platform/common/` with the host `c++`.
 2. For removed source greps or plan assertions, run the executable script or
    dry-run that owns the real contract, such as `node scripts/device.ts sim
    <target>` for firmware.

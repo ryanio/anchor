@@ -184,7 +184,7 @@ a design ends up with no hierarchy at all — the same argument as the two butto
 
 ## What is not here
 
-The **Quickshell widget** cannot use this stylesheet — QML has no CSS. `widget/Pill.qml`,
+The **Quickshell widget** cannot use this stylesheet — QML has no CSS. `apps/widget/Pill.qml`,
 `SetupStep.qml`, `StepProgress.qml` and `PanelBlock.qml` implement the same vocabulary against the
 live Omarchy palette instead, because a bar widget has to wear the desktop's colours rather than the
 project's. The names, the variants, the three surfaces and the one-accent rule are deliberately
@@ -192,7 +192,7 @@ identical, so the two stay recognisable as one system.
 
 The contrast floor there is enforced at runtime (`Model.dimAlpha`) rather than in CI, because the
 colours are the user's current theme and are not known until it runs. That is not an excuse for not
-gating them: `widget/test/model.test.mjs` runs the same WCAG arithmetic over the palettes of the
+gating them: `apps/widget/test/model.test.mjs` runs the same WCAG arithmetic over the palettes of the
 stock Omarchy themes — including `white` (a #ffffff ground with no headroom above it) and
 `vantablack` (#000000, with none below) — and asserts that all three surfaces stay distinct and
 still carry text at AA. That test is in CI.
@@ -211,7 +211,7 @@ there are exactly two seams and no third:
 | Consumer | Seam |
 |---|---|
 | Site and standalone pages | `tokens.css` — the semantic layer. Rewrite the `--bg` / `--text` / `--accent` block and every component follows, because rule 1 above means no rule holds a colour of its own. |
-| Quickshell widget | The active Omarchy theme's `colors.toml`. `widget/OmarchyPalette.qml` reads it at runtime and `Model.panelSurfaces` derives the panel's three layers from it. |
+| Quickshell widget | The active Omarchy theme's `colors.toml`. `apps/widget/OmarchyPalette.qml` reads it at runtime and `Model.panelSurfaces` derives the panel's three layers from it. |
 
 The honest implementation is the second seam: **write the palette into the Omarchy theme**, and the
 whole desktop follows — terminal, Neovim, notifications, the bar, this widget — with nothing in
@@ -219,5 +219,5 @@ Anchor to change. `omarchy theme set` already reloads it live. Failing that, one
 into `OmarchyPalette.themeColors` reaches every colour the widget draws.
 
 What would block it is a hex literal at a call site, which is why principle 8 is a rule. There are none:
-`grep -n '#[0-9a-f]\{6\}' widget/*.qml` returns nothing but the fallback in `OmarchyPalette`, which
+`grep -n '#[0-9a-f]\{6\}' apps/widget/*.qml` returns nothing but the fallback in `OmarchyPalette`, which
 is the value used when no theme is applied at all.

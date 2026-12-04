@@ -26,9 +26,15 @@ const problems: string[] = [];
  * that hole: its engines and its version went unchecked, and its 188 tests were not run by CI
  * either. A list you have to remember to update is not a check.
  */
-const WORKSPACES = readdirSync(root, { withFileTypes: true })
-  .filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules")
-  .map((e) => e.name)
+// Two levels deep, because the layout is layered: `executor/` sits at the root, `opensea/service/`,
+// `apps/widget/` and `apps/streamdeck/` one directory down. A workspace moved into a layer must not
+// fall out of this check the way `devices` once fell out of a hand-written list.
+const subdirectories = (rel: string): string[] =>
+  readdirSync(join(root, rel), { withFileTypes: true })
+    .filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules")
+    .map((e) => (rel ? `${rel}/${e.name}` : e.name));
+const WORKSPACES = subdirectories("")
+  .flatMap((top) => [top, ...subdirectories(top)])
   .filter((name) => existsSync(join(root, name, "package.json")))
   .sort();
 

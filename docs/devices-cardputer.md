@@ -48,12 +48,12 @@ names the key by its printed legend. The legends are listed in Flint's `docs/KEY
 the "3 of 8" position, and six rows still fit above it. On 2026-09-23 the unit's saved network was out of range and Flint logged `NO_AP_FOUND` on
 every retry. The label counts in minutes
 because a changed label repaints the whole screen, so it repaints at most once a minute. The wording
-comes from `firmware/common/freshness.h`, which the ESP32 uses too. In the simulator,
+comes from `platform/common/freshness.h`, which the ESP32 uses too. In the simulator,
 `ANCHOR_SIM_NO_HOST=1 ANCHOR_SIM_STATE=lost ANCHOR_SIM_LIST_AGE_MS=240000` shows a list that is four
 minutes old on a unit that has lost its network.
 
-The trending reader (`firmware/common/trending_rows.h`), money formatting, the portfolio's decimal
-arithmetic, and the copy that cleans response text for drawing (`firmware/common/display_format.h`)
+The trending reader (`opensea/core/trending_rows.h`), money formatting, the portfolio's decimal
+arithmetic, and the copy that cleans response text for drawing (`platform/common/display_format.h`)
 are shared with the ESP32, so both handhelds read one response into the same rows and write the
 same price the same way. Host tests pin both, the reader against a captured live response.
 
@@ -83,7 +83,7 @@ cursor moves were byte-identical to a build that always painted in full. Frame t
 not been measured.
 
 The profile also carries two games. Floor Guess plays higher or lower on Anchor's own trending rows
-and falls back to a saved deck from `firmware/common/fixtures/trending-2026-09-23.json`, labelled on
+and falls back to a saved deck from `opensea/fixtures/trending-2026-09-23.json`, labelled on
 screen. Reflex is the template the Cardputer README's first-app guide copies.
 
 ### The task watchdog: a fetch worker that waits must yield
@@ -112,10 +112,11 @@ has no vocabulary for, and a 240x135 screen wants a surface the shared contract 
 This document says which of those should change the contract and which should not, where the
 proposal queue's approval boundary sits, and what runs on the device.
 
-> **Status when this design was written: both ends written, neither run on a Cardputer.** `devices/src/adapters/cardputer.ts`
+> **Status when this design was written: both ends written, neither run on a Cardputer.** `apps/streamdeck/src/adapters/cardputer.ts`
 > implements `AnchorDevice` and its tests run with nothing plugged in. The device end now exists too,
-> and it is in this repository: `devices/firmware/cardputer/app/`, built against **flint**
-> (`ryanio/cardputer`), Ryan's Cardputer ADV firmware, which is a git submodule beside it. It is
+> and it is in this repository: `apps/cardputer/`, built against **flint**
+> (`ryanio/cardputer`), Ryan's Cardputer ADV firmware, then a git submodule and now plain files at
+> `platform/cardputer/`. It is
 > built and photographed in flint's simulator, which runs the real view, ui and store code against
 > M5GFX's own panel driver at the real 240x135. **No Cardputer has run it** — none has been
 > attached — so everything below about the hardware itself is still vendor documentation rather than
@@ -135,7 +136,7 @@ concept, "Mint Eligibility Radar", is a feed with a different filter, not a diff
 
 ## Transport: a USB cable, not the network
 
-`service/src/server.ts` opens with the constraint that settles this: it binds `127.0.0.1` only —
+`opensea/service/src/server.ts` opens with the constraint that settles this: it binds `127.0.0.1` only —
 **never the LAN, never the tailnet**. AGENTS.md invariant 6 says the same thing from the other side.
 A Wi-Fi Cardputer polling the data service would need something to listen beyond loopback, and that
 is a security decision with a human's name on it, not an implementation detail an adapter gets to
@@ -164,7 +165,7 @@ merely convenient: `JSON.stringify` escapes every newline it could emit, so a me
 contain the byte that terminates it — including a message built from a collection name, which
 AGENTS.md treats as hostile data.
 
-**The wire carries surfaces, not pixels.** `devices/src/types.ts` already anticipates this in the
+**The wire carries surfaces, not pixels.** `apps/streamdeck/src/types.ts` already anticipates this in the
 `Surface` doc comment: "a future ESP32 adapter can send the same surface over the wire and draw it
 with its own primitives." Two reasons it is right here too:
 
@@ -226,7 +227,7 @@ marketplace text.
 The screen is carved into a **240x24 status bar** and a **3x3 grid of 80x37 tiles**. That maps the
 *existing* panel vocabulary onto the device exactly: the strip slot carries `segments`, the nine key
 slots carry `keys`, the number row 1–9 presses them, Tab pages, and the arrow keys move a cursor.
-`devices/src/adapters/cardputer.test.ts` drives it with an unmodified `Panel` to prove the claim the
+`apps/streamdeck/src/adapters/cardputer.test.ts` drives it with an unmodified `Panel` to prove the claim the
 device layer exists to make — that a new device is a rendering problem, not a rewrite.
 
 This is genuinely useful. It is the "quick commands" half of the third Cardputer's role, and it works
@@ -458,7 +459,7 @@ just a sentence in a box, which is what it is.
 
 ### What is not built
 
-There is no proposal route on the data service. `service/src/server.ts` serves portfolio, balances,
+There is no proposal route on the data service. `opensea/service/src/server.ts` serves portfolio, balances,
 activity, collections and tokens, and nothing about pending intents. A read-only `/proposals` route
 returning typed, non-actionable summaries is a prerequisite for this Cardputer role and belongs to the
 executor and service work, not here.
@@ -531,7 +532,7 @@ host`. Not an empty panel, and certainly not a plausible-looking one.
 
 ### What runs on the device
 
-**Built, and running in flint's simulator.** `devices/firmware/cardputer/app/src/anchor.cpp` is a
+**Built, and running in flint's simulator.** `apps/cardputer/src/anchor.cpp` is a
 view like any other flint app: it draws the body and answers keys, and the spine owns the menu, the
 exit convention and the status bar. It simply is not in flint's tree. One difference from the sketch
 below is worth carrying back into this document: flint draws its own status bar across the bottom 12
@@ -584,10 +585,9 @@ legitimate alternative worth an hour's thought.
 Over USB-C. The ESP32-S3 has native USB, so no bridge chip and no driver.
 
 ```bash
-# In devices/firmware/cardputer, once the flint submodule is checked out.
-# This build ships that one app and brings no radio up.
-pio run -e cardputer-adv-anchor -t upload
-pio device monitor
+# From the repository root. Builds, checks the attached unit, writes the app.
+node scripts/device.ts flash cardputer
+node scripts/device.ts monitor cardputer
 ```
 
 The FQBN this section used to name, `esp32:esp32:m5stack_stamps3`, does not exist: the Espressif
@@ -609,9 +609,34 @@ reproducible build is the point.
 
 ### Where firmware lives
 
-**Decided: the app is here, the platform is a submodule.** `devices/firmware/cardputer/app/` holds
-the view, the host link, the simulator's half of that link and the menu art; `flint/` beside it is
-`ryanio/cardputer` pinned to a commit; `platformio.ini` in that directory is the whole of the glue.
+**Decided: the app is in `apps/cardputer/`, the platform is in `platform/cardputer/`.**
+`apps/cardputer/` holds the views, the host link, the simulator's half of that link and the menu art.
+`platform/cardputer/` is flint. `apps/cardputer/platformio.ini` is the whole of the glue, and it
+reaches flint through `apps/cardputer/flint`, a symlink to `../../platform/cardputer` that keeps every
+PlatformIO source pattern pointing down from the project, which is flint.ini's first rule.
+
+**flint is no longer a submodule (2026-12).** It was `ryanio/cardputer` pinned to a commit. Anchor
+became a layered monorepo (platform, opensea, apps; see `AGENTS.md`), and a submodule was one more
+command for every person cloning it to flash a unit, so flint's tree was imported as plain files from
+`ryanio/cardputer` at `617f3bf`, its main at the time, which includes the Cloudflare CA roots fix and
+the pinned dependencies. Squash merges mean history would not have carried over through any merge
+strategy, so none was attempted: **flint's history lives in the archived
+[github.com/ryanio/cardputer](https://github.com/ryanio/cardputer) up to `617f3bf`.** Two things
+changed on import. flint's own apps (Coral's Reef and Bankr, GlyphBots, Womps, Gas, Maze, Calm, Beat,
+Rain) moved from `src/views/` to `platform/cardputer/examples/`, so `src/` is the platform alone and an
+app pack names the examples it wants instead of subtracting the rest; Wi-Fi Setup stayed in
+`src/views/` because it is part of the platform. And flint's `AGENTS.md` became
+`platform/cardputer/docs/RULES.md`, because this repository allows one rules file.
+
+flint's own GitHub workflows did not come along. What they checked, and where it went:
+
+| flint check | Now |
+|---|---|
+| network state regressions (`test/net_*_test.cpp`) | `scripts/firmware-host.test.ts`, in CI |
+| generated files match their sources (`tools/fixtures/bundle.py --check`) | `scripts/firmware-host.test.ts`, in CI |
+| every build compiles | Anchor's build of flint (the ADV target and the simulator) runs in the cardputer firmware job. flint's own all-examples build (`pio run` in `platform/cardputer`) is not in CI |
+| the code matches `.clang-format` (clang-format 21.1.2 via pip) | not ported: it needs a pinned Python package in CI, and the Anchor sources have never been held to it |
+| the five sources answer as the firmware reads them (daily, networked) | not ported: a scheduled job against third-party APIs that only flint's examples read |
 
 **This reverses an earlier decision in this document, and the reason is worth stating plainly,
 because the first answer was not wrong about the thing it was looking at.** The question was read as
@@ -654,10 +679,9 @@ whatever an app owns beyond drawing, and `view::View::art` for a menu icon that 
 atlas. None of the four mentions Anchor. That is the test of whether this was a platform change or
 an Anchor-shaped hole, and it is the reason this belongs upstream rather than in a fork.
 
-What Anchor gives up is a wire format whose two ends move in one commit — a protocol version keeps
-them honest instead, and `hello` carries it in both directions — plus the cost of a submodule, which
-is one command a contributor has to run and a build that says so when they have not. What it gains
-is the platform, the simulator, and a unit that is one app.
+What Anchor gave up, while flint was a submodule, was a wire format whose two ends move in one commit,
+plus one command every contributor had to run. The import removed the second cost. What it gains is
+the platform, the simulator, and a unit that is one app.
 
 Three things flint grew earlier, when the app was still inside it, were friction worth fixing in the
 platform rather than working around in the view, and they stayed behind when the view left:
@@ -668,7 +692,7 @@ and a transport with one speaker belongs with the speaker.
 
 ## What the scaffold does today
 
-`devices/src/adapters/cardputer.ts`, with `devices/src/adapters/cardputer.test.ts` running under
+`apps/streamdeck/src/adapters/cardputer.ts`, with `apps/streamdeck/src/adapters/cardputer.test.ts` running under
 `node --test` with no hardware:
 
 - implements `AnchorDevice` in full, with capabilities declaring one strip and nine key slots and
@@ -698,11 +722,8 @@ add a dependency, or touch shared code.
    MQTT — the first new runtime dependency this workspace would take.
 4. ~~**Where firmware lives**~~ — settled twice. First as "in flint", then, once it was clear that an
    Anchor unit should carry no flint app and flint should carry no Anchor protocol, as "the app
-   here, flint as a pinned submodule". See [Where firmware lives](#where-firmware-lives). Still open
-   is whether a protocol change should be gated by building both ends, and where that gate would
-   run: the simulator build is about fifteen seconds plus a PlatformIO install, so a CI job is
-   affordable, and the argument against is that it needs the submodule checked out in a workflow
-   that currently checks out nothing else.
+   here, flint as a pinned submodule", and then flint was imported as plain files at
+   `platform/cardputer/`. See [Where firmware lives](#where-firmware-lives).
 5. **`O_NOCTTY`.** If it turns out to matter for opening the serial port from a daemon with no
    controlling terminal, `fs.createReadStream` cannot pass the flag and the fix is either a tiny
    native helper or a serial-port dependency. Worth knowing before it is a surprise.

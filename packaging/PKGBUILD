@@ -39,10 +39,10 @@ package() {
 enable anchor-service.service
 PRESET
 
-  # TODO: install service/, widget/ and theme/.
+  # TODO: install opensea/service/, apps/widget/ and theme/.
   #
   # `/usr/bin/anchor-service` is what the unit's ExecStart names, and it does not exist yet: it
-  # needs to be a wrapper that runs `node /usr/share/anchor/service/src/index.ts` with the packaged
+  # needs to be a wrapper that runs `node /usr/share/anchor/opensea/service/src/index.ts` with the packaged
   # node_modules on NODE_PATH. Until it does, the unit is installed but unstartable, so keep the
   # widget's probe honest — it checks `LoadState`, which a unit file alone satisfies, *and* reports
   # the failure state after a start attempt rather than claiming success.

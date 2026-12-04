@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -65,7 +66,8 @@ export interface Toolchain {
     nativeArduinoCtags: { repository: string; commit: string; version: string };
   };
   cardputer: {
-    submodule: { path: string; commit: string };
+    /** flint, imported as plain files. The app project reaches it through a `flint` symlink. */
+    platformDir: string;
     project: string;
     boardEnvironment: string;
     simEnvironment: string;
@@ -74,6 +76,8 @@ export interface Toolchain {
   };
   esp32: {
     sketch: string;
+    /** An Arduino library (library.properties + src/) passed to arduino-cli with --library. */
+    platformLibrary: string;
     fqbn: string;
     boardManagerUrl: string;
     core: string;
@@ -204,9 +208,9 @@ export function platformioEnvironment(
 }
 
 export function loadToolchain(root: string): Toolchain {
-  const parsed = JSON.parse(readFileSync(join(root, "devices", "toolchain.json"), "utf8")) as Toolchain;
+  const parsed = JSON.parse(readFileSync(join(root, "platform", "toolchain.json"), "utf8")) as Toolchain;
   if (parsed.schemaVersion !== 1)
-    throw new Error(`Unsupported devices/toolchain.json schema ${parsed.schemaVersion}`);
+    throw new Error(`Unsupported platform/toolchain.json schema ${parsed.schemaVersion}`);
   return parsed;
 }
 
@@ -425,7 +429,7 @@ export function arduinoCliRelease(
 
 /**
  * Download the pinned Arduino CLI to .cache/device/bin when no copy of that version is configured,
- * checked against the checksum recorded in devices/toolchain.json before it is unpacked.
+ * checked against the checksum recorded in platform/toolchain.json before it is unpacked.
  */
 function ensureArduinoCli(root: string, manifest: Toolchain, runner: CommandRunner): void {
   if (process.env.ANCHOR_ARDUINO_CLI) return;
@@ -522,7 +526,7 @@ export function platformioConfig(root: string, paths: DevicePaths, manifest: Too
   mkdirSync(paths.platformio, { recursive: true });
   const project = join(root, manifest.cardputer.project);
   const sourceConfig = join(project, "platformio.ini");
-  const flintConfig = join(project, "flint", "flint.ini");
+  const flintConfig = join(root, manifest.cardputer.platformDir, "flint.ini");
   let config = readFileSync(sourceConfig, "utf8");
   config = config.replace("extra_configs = flint/flint.ini", `extra_configs = ${flintConfig}`);
   if (!config.includes(`extra_configs = ${flintConfig}`)) {
@@ -605,28 +609,29 @@ export function cardputerLibraryInstallArgs(
   ];
 }
 
-function bootstrapFlint(root: string, manifest: Toolchain, runner: CommandRunner): void {
-  runner.run(
-    "git",
-    ["submodule", "update", "--init", "--recursive", "--checkout", manifest.cardputer.submodule.path],
-    { cwd: root },
-  );
-  const actual = runner
-    .run("git", ["-C", join(root, manifest.cardputer.submodule.path), "rev-parse", "HEAD"], { quiet: true })
-    .trim();
-  if (actual !== manifest.cardputer.submodule.commit) {
-    throw new Error(`flint is ${actual}, expected ${manifest.cardputer.submodule.commit}`);
+/**
+ * flint is plain files at `platformDir`, and the app project reaches it through a `flint` symlink so
+ * that every PlatformIO source pattern points down from the project (flint.ini's first rule). A
+ * checkout made with `core.symlinks=false` writes that link as a one-line text file, and the build
+ * would then fail far from the cause, so say it here.
+ */
+export function verifyFlint(root: string, manifest: Toolchain): void {
+  const platform = join(root, manifest.cardputer.platformDir);
+  if (!existsSync(join(platform, "flint.ini"))) {
+    throw new Error(`flint is missing: ${manifest.cardputer.platformDir}/flint.ini does not exist`);
   }
-}
-
-function verifyFlint(root: string, manifest: Toolchain, runner: CommandRunner): void {
-  const path = join(root, manifest.cardputer.submodule.path);
-  if (!existsSync(join(path, ".git")))
-    throw new Error("flint submodule is missing; run device bootstrap cardputer");
-  const actual = runner.run("git", ["-C", path, "rev-parse", "HEAD"], { quiet: true }).trim();
-  if (actual !== manifest.cardputer.submodule.commit) {
+  const link = join(root, manifest.cardputer.project, "flint");
+  let linked = false;
+  try {
+    linked = lstatSync(link).isSymbolicLink() && realpathSync(link) === realpathSync(platform);
+  } catch {
+    linked = false;
+  }
+  if (!linked) {
     throw new Error(
-      `flint is ${actual}, expected ${manifest.cardputer.submodule.commit}; run device bootstrap cardputer`,
+      `${manifest.cardputer.project}/flint must be a symlink to ${manifest.cardputer.platformDir}. ` +
+        "Check the repository out with symlinks enabled (git config core.symlinks true), then restore it " +
+        `with: git checkout -- ${manifest.cardputer.project}/flint`,
     );
   }
 }
@@ -664,7 +669,7 @@ function bootstrapCardputer(
   manifest: Toolchain,
   runner: CommandRunner,
 ): void {
-  bootstrapFlint(root, manifest, runner);
+  verifyFlint(root, manifest);
   const config = platformioConfig(root, paths, manifest);
   const { pio } = tools(root);
   runner.run(
@@ -746,7 +751,7 @@ function verifyPlatformioPackages(paths: DevicePaths, manifest: Toolchain): void
 }
 
 function doctorCardputer(root: string, paths: DevicePaths, manifest: Toolchain, runner: CommandRunner): void {
-  verifyFlint(root, manifest, runner);
+  verifyFlint(root, manifest);
   platformioConfig(root, paths, manifest);
   verifyPlatformioPackages(paths, manifest);
   const sdl = runner.run("sdl2-config", ["--version"], { quiet: true }).trim();
@@ -833,11 +838,11 @@ export function localSecretFiles(root: string, target: ConcreteTarget): string[]
   const candidates =
     target === "cardputer"
       ? [
-          "devices/firmware/cardputer/app/src/secrets.h",
-          "devices/firmware/cardputer/flint/include/secrets.h",
-          "devices/firmware/cardputer/flint/src/secrets.h",
+          "apps/cardputer/src/secrets.h",
+          "platform/cardputer/include/secrets.h",
+          "platform/cardputer/src/secrets.h",
         ]
-      : ["devices/firmware/esp32/app/secrets.h", "devices/firmware/esp32/pulse/secrets.h"];
+      : ["apps/esp32/pulse/secrets.h", "platform/esp32/src/secrets.h"];
   return candidates.filter((candidate) => existsSync(join(root, candidate)));
 }
 
@@ -853,7 +858,7 @@ export function assertNoLocalSecrets(root: string, target: ConcreteTarget): void
 function buildCardputer(root: string, paths: DevicePaths, manifest: Toolchain, runner: CommandRunner): void {
   if (process.env.CI === "true") assertNoLocalSecrets(root, "cardputer");
   const { pio } = tools(root);
-  verifyFlint(root, manifest, runner);
+  verifyFlint(root, manifest);
   verifyPlatformioPackages(paths, manifest);
   const config = platformioConfig(root, paths, manifest);
   runner.run(
@@ -918,6 +923,8 @@ export function esp32CompileArgs(
     manifest.esp32.fqbn,
     "--library",
     join(vendorLibraries, "GFX_Library_for_Arduino"),
+    "--library",
+    join(root, manifest.esp32.platformLibrary),
     "--build-path",
     build,
     join(root, manifest.esp32.sketch),
@@ -963,7 +970,7 @@ function simCardputer(root: string, paths: DevicePaths, manifest: Toolchain, run
   rmSync(output, { recursive: true, force: true });
   mkdirSync(output, { recursive: true });
   const env = { ...platformioEnvironment(paths), SDL_VIDEODRIVER: process.env.SDL_VIDEODRIVER ?? "dummy" };
-  verifyFlint(root, manifest, runner);
+  verifyFlint(root, manifest);
   verifyPlatformioPackages(paths, manifest);
   const config = platformioConfig(root, paths, manifest);
   runner.run(
@@ -1001,13 +1008,7 @@ function simEsp32(root: string, paths: DevicePaths, manifest: Toolchain, runner:
   const lvgl = join(paths.arduinoUser, "libraries", "lvgl");
   runner.run(
     "bash",
-    [
-      join(root, "devices", "firmware", "esp32", "sim", "lvgl.sh"),
-      "--shot",
-      join(output, "pulse"),
-      "--quit-after",
-      "1000",
-    ],
+    [join(root, "apps", "esp32", "sim", "lvgl.sh"), "--shot", join(output, "pulse"), "--quit-after", "1000"],
     { env: { ...process.env, ANCHOR_GFX_DIR: gfx, ANCHOR_LVGL_DIR: lvgl } },
   );
   assertShot(output);
@@ -1020,15 +1021,13 @@ function simEsp32(root: string, paths: DevicePaths, manifest: Toolchain, runner:
     "-Wextra",
     "-Werror",
     `-I${join(paths.arduinoUser, "libraries", "ArduinoJson", "src")}`,
-    join(root, "devices", "firmware", "common", "trending_rows_test.cpp"),
+    join(root, "opensea", "core", "trending_rows_test.cpp"),
     "-o",
     trendingTest,
   ]);
-  runner.run(trendingTest, [
-    join(root, "devices", "firmware", "common", "fixtures", "trending-2026-09-23.json"),
-  ]);
+  runner.run(trendingTest, [join(root, "opensea", "fixtures", "trending-2026-09-23.json")]);
   // Exercise the real LVGL screens with scripted input. Fixture data and credentials only.
-  const binary = join(root, "devices", "firmware", "esp32", "sim", "build", "pulse-lvgl-sim");
+  const binary = join(root, "apps", "esp32", "sim", "build", "pulse-lvgl-sim");
   const cases = [
     { name: "explore", taps: "295,46", labels: ["Explore", "STONK  $0.2400", "solana  \u2022  -4.58%"] },
     { name: "token", taps: "295,46 135,148", labels: ["STONK", "Price", "$0.2400"] },

@@ -59,7 +59,7 @@ than no pattern because it looks like validation. This entry does not close; it 
 **Upstream problem.** No address validator for non-EVM chains. `checksumAddress` is EVM-only and
 throws on anything else, and — see above — no schema-level pattern will fill the gap.
 
-**What we wrote.** `decodeBase58` and `isSolanaAddress` in `service/src/chains.ts`. A length check
+**What we wrote.** `decodeBase58` and `isSolanaAddress` in `opensea/service/src/chains.ts`. A length check
 alone is not sufficient — base58 is not fixed-width, so a 44-character string can decode to 33 bytes
 — which is why this is a decoder rather than a regex.
 
@@ -154,7 +154,7 @@ authorization flow (`requestDeviceAuthorization` + `pollDeviceToken`), plus `ref
 for an application like Anchor. So the device flow is visible in the public API surface and
 unavailable in practice.
 
-**What we wrote.** `service/src/auth.ts` — a hand-rolled reimplementation of
+**What we wrote.** `opensea/service/src/auth.ts` — a hand-rolled reimplementation of
 `exchangeScopedToken`, built by reading the SDK's compiled output because the method is private and
 the endpoint was absent from the spec at the time.
 
@@ -199,10 +199,10 @@ is already there; only the number is missing.
 resolves nine wallets — which is what `linked_wallets` gives, see entry 14 — needs nine requests
 through one rate limiter, and the **caller** sums the money.
 
-**What we wrote.** `service/src/aggregate.ts`, about 250 lines: fan out sequentially so a portfolio
+**What we wrote.** `opensea/service/src/aggregate.ts`, about 250 lines: fan out sequentially so a portfolio
 refresh cannot starve the health check behind it, sum with BigInt at a common scale because these
 are dollars, and label a partial answer with an `incomplete` list rather than trimming a wallet that
-failed. Plus `service/src/wallets.test.ts`, which walks `WALLET_ROUTES` so a route added later cannot
+failed. Plus `opensea/service/src/wallets.test.ts`, which walks `WALLET_ROUTES` so a route added later cannot
 quietly read only the first wallet again.
 
 **Attempted upstream and withdrawn.** An `addresses[]` parameter was started and reverted.
@@ -239,7 +239,7 @@ carry it. Now guarded by a test on their side, so the gap will not quietly grow 
 confirming the parameter itself is reachable — the SDK's argument surface for this endpoint has just
 never included `collection`.
 
-**What we wrote.** `nftsByAccount` in `service/src/opensea.ts` already routes a collection-scoped
+**What we wrote.** `nftsByAccount` in `opensea/service/src/opensea.ts` already routes a collection-scoped
 request through `getNFTsByCollection` instead — the same data, filtered server-side by collection
 rather than by owner — so the missing parameter never blocked a feature here. This entry exists so
 the workaround has a number rather than living only as a comment at the call site.
@@ -252,23 +252,23 @@ the workaround has a number rather than living only as a comment at the call sit
 Fixed upstream and consumed. Kept as a record of what shipped and what it let us delete — the
 "what to delete when fixed" instruction is spent, so the entry is one line.
 
-**0. The live API answers in camelCase; the generated types declare snake_case** — **false alarm, not a fix.** The mismatch was `@opensea/sdk`'s own `camelizeResponse` (default `true`) rewriting every response before this codebase saw it — both `api-types` (snake_case, matching the wire) and the SDK (camelCase, matching what it hands back) were correct and describing different views, and it only showed up because SDK results were being typed against raw `api-types` types. `status` is also confirmed non-nullable, populated on every balance from a SQL projection — the "absent entirely" row in the original table was wrong. **Deleted here:** the `field(raw, ...names)` helper in `devices/src/state/anchor.ts` and its second argument at every call site; every read now names the one camelCase field that actually arrives. Kept, as a defensive fallback rather than a documented gap: treating an absent `status` as `OK`. Kept, unrelated to the mismatch: `balances` vs. `tokenBalances` in `readTokens`/`readChains`, which is genuinely two different response shapes (the aggregating service's wrapper vs. a single wallet's), not a casing difference. `@opensea/sdk` 12.7.0 also exports `Camelize`, `Snakeize`, `camelizeKeysDeep` and `snakeizeKeysDeep` from its root and documents the casing contract in its README, with every documented example type-checked in CI against the shipped declarations.
+**0. The live API answers in camelCase; the generated types declare snake_case** — **false alarm, not a fix.** The mismatch was `@opensea/sdk`'s own `camelizeResponse` (default `true`) rewriting every response before this codebase saw it — both `api-types` (snake_case, matching the wire) and the SDK (camelCase, matching what it hands back) were correct and describing different views, and it only showed up because SDK results were being typed against raw `api-types` types. `status` is also confirmed non-nullable, populated on every balance from a SQL projection — the "absent entirely" row in the original table was wrong. **Deleted here:** the `field(raw, ...names)` helper in `apps/streamdeck/src/state/anchor.ts` and its second argument at every call site; every read now names the one camelCase field that actually arrives. Kept, as a defensive fallback rather than a documented gap: treating an absent `status` as `OK`. Kept, unrelated to the mismatch: `balances` vs. `tokenBalances` in `readTokens`/`readChains`, which is genuinely two different response shapes (the aggregating service's wrapper vs. a single wallet's), not a casing difference. `@opensea/sdk` 12.7.0 also exports `Camelize`, `Snakeize`, `camelizeKeysDeep` and `snakeizeKeysDeep` from its root and documents the casing contract in its README, with every documented example type-checked in CI against the shipped declarations.
 
-**1. Percent-encoding path segments before the SDK sees them** — `@opensea/sdk` 12.1.1 — `apiPaths` encodes every segment and refuses a bare `.` or `..`. **Deleted here:** the local `segment()` guard and its twelve call sites in `service/src/opensea.ts`. The behavioural test stays, asserting the refusal rather than our old wording.
+**1. Percent-encoding path segments before the SDK sees them** — `@opensea/sdk` 12.1.1 — `apiPaths` encodes every segment and refuses a bare `.` or `..`. **Deleted here:** the local `segment()` guard and its twelve call sites in `opensea/service/src/opensea.ts`. The behavioural test stays, asserting the refusal rather than our old wording.
 
-**2. Subclassing `OpenSeaAPI` to get a transport seam** — `@opensea/sdk` 12.7.0 — `OpenSeaAPIConfig.fetch`, a transport hook at the URL/init level, documented with exactly the cache pattern this codebase needed. Went further than asked: `OpenSeaAuth` (seven request sites), `OpenSeaOAuth`, `requestSiwxNonce`, `linkWalletWithSiwx` and the static `requestInstantApiKey` all read the global `fetch` before this and now take an optional one too, and 12.7.0 separately fixes `OpenSeaSDK.requestInstantApiKey` not forwarding it. **Kept regardless:** the `ReadOnlyOpenSeaAPI` subclass — `post()`/`request()` throwing `ReadOnlyViolationError` is a security property of this service, not a workaround, and is asserted by twelve tests. **Not changed:** the `AsyncLocalStorage` scope carrying per-call TTL and freshness metadata (`callScope`, `service/src/opensea.ts`). The new `fetch` hook is instance-wide, and `OpenSeaClient` reuses one `ReadOnlyOpenSeaAPI` instance across calls with different TTLs, so moving the cache down to that hook would still need a scoping mechanism to get a per-call TTL into a fixed `(url, init) => Promise<Response>` signature — a real simplification candidate, not a drop-in deletion, and out of scope for this pass.
+**2. Subclassing `OpenSeaAPI` to get a transport seam** — `@opensea/sdk` 12.7.0 — `OpenSeaAPIConfig.fetch`, a transport hook at the URL/init level, documented with exactly the cache pattern this codebase needed. Went further than asked: `OpenSeaAuth` (seven request sites), `OpenSeaOAuth`, `requestSiwxNonce`, `linkWalletWithSiwx` and the static `requestInstantApiKey` all read the global `fetch` before this and now take an optional one too, and 12.7.0 separately fixes `OpenSeaSDK.requestInstantApiKey` not forwarding it. **Kept regardless:** the `ReadOnlyOpenSeaAPI` subclass — `post()`/`request()` throwing `ReadOnlyViolationError` is a security property of this service, not a workaround, and is asserted by twelve tests. **Not changed:** the `AsyncLocalStorage` scope carrying per-call TTL and freshness metadata (`callScope`, `opensea/service/src/opensea.ts`). The new `fetch` hook is instance-wide, and `OpenSeaClient` reuses one `ReadOnlyOpenSeaAPI` instance across calls with different TTLs, so moving the cache down to that hook would still need a scoping mechanism to get a per-call TTL into a fixed `(url, init) => Promise<Response>` signature — a real simplification candidate, not a drop-in deletion, and out of scope for this pass.
 
 **6. No status code on SDK errors** — `@opensea/sdk` 12.1.1 — `statusCode` on every non-OK response, via one `OpenSeaApiError` builder. **Built on it:** the retry ladder in `ReadOnlyOpenSeaAPI.get()`. 500 is deliberately excluded; see entry 7.
 
-**4. No runtime chain list** — `@opensea/api-types` 0.11.1 — `CHAIN_IDENTIFIERS` and `isChainIdentifier`, generated from the spec's chain enum and wired into OpenSea's weekly sync; 29 chains, verified by installing the package fresh. **Deleted here:** `ChainsAgree`, the compile-time proof that the SDK's `Chain` enum and the api-types union described the same set — the two are still separately generated (the SDK's chain-scoped methods take `Chain`, not `ChainIdentifier`), but agreement between them is now the thing OpenSea verifies weekly rather than something this repo's typecheck caught. `CHAINS` in `service/src/chains.ts` now aliases `CHAIN_IDENTIFIERS` directly. Worth knowing this only catches drift in one direction — the enum and the union are equal today rather than provably kept that way here.
+**4. No runtime chain list** — `@opensea/api-types` 0.11.1 — `CHAIN_IDENTIFIERS` and `isChainIdentifier`, generated from the spec's chain enum and wired into OpenSea's weekly sync; 29 chains, verified by installing the package fresh. **Deleted here:** `ChainsAgree`, the compile-time proof that the SDK's `Chain` enum and the api-types union described the same set — the two are still separately generated (the SDK's chain-scoped methods take `Chain`, not `ChainIdentifier`), but agreement between them is now the thing OpenSea verifies weekly rather than something this repo's typecheck caught. `CHAINS` in `opensea/service/src/chains.ts` now aliases `CHAIN_IDENTIFIERS` directly. Worth knowing this only catches drift in one direction — the enum and the union are equal today rather than provably kept that way here.
 
-**5. Missing query parameters on SDK arg types** — `@opensea/sdk` 12.7.0 — `GetTokensArgs.sortBy` (typed `TokenRankingSortBy`, lowercase, derived from the spec) and `.sortDirection`. `/tokens/top` and `/tokens/trending` both take `sort_by`/`sort_direction`; the API parses case-insensitively but the published enum and the type are lowercase. Defaults are unchanged — sending neither keeps each endpoint's original ordering. `PortfolioArgs.chains` and `GetTokensArgs.chains` closed earlier, in 12.4.1; this was the one param this entry tracked that stayed missing until now. **Surfaced here:** `TOKEN_SORT_BY` and `TokenSort` in `service/src/opensea.ts`, `trendingTokens`/`topTokens` taking a `sort` argument, and `sort_by`/`sort_direction` query params on `/tokens/trending` and `/tokens/top` in `service/src/server.ts`, validated against `TOKEN_SORT_BY` before reaching the SDK.
+**5. Missing query parameters on SDK arg types** — `@opensea/sdk` 12.7.0 — `GetTokensArgs.sortBy` (typed `TokenRankingSortBy`, lowercase, derived from the spec) and `.sortDirection`. `/tokens/top` and `/tokens/trending` both take `sort_by`/`sort_direction`; the API parses case-insensitively but the published enum and the type are lowercase. Defaults are unchanged — sending neither keeps each endpoint's original ordering. `PortfolioArgs.chains` and `GetTokensArgs.chains` closed earlier, in 12.4.1; this was the one param this entry tracked that stayed missing until now. **Surfaced here:** `TOKEN_SORT_BY` and `TokenSort` in `opensea/service/src/opensea.ts`, `trendingTokens`/`topTokens` taking a `sort` argument, and `sort_by`/`sort_direction` query params on `/tokens/trending` and `/tokens/top` in `opensea/service/src/server.ts`, validated against `TOKEN_SORT_BY` before reaching the SDK.
 
 **8. No Solana adapter in `@opensea/wallet-adapters`** — `@opensea/wallet-adapters` 1.1.0 — `PrivySvmAdapter`. **Deleted here:** `sendSolanaTransaction`, `SendSolanaTransactionArgs` and their line on `PrivyWalletApi`. The policy half stays ours, correctly: the adapter excludes policy mutation by design.
 
 **12. `PrivySvmAdapter` cannot send an idempotency key** — `@opensea/wallet-adapters` 1.1.0 — `idempotencyKey` on both request types, plus `capabilities.idempotentSend`, `IdempotencyUnsupportedError` and `BlankIdempotencyKeyError`. Shipped broader than reported: a caller that asks for idempotency and cannot have it now finds out. `PrivySolanaSigner` checks the capability at construction.
 
-**14. The token names wallets the SDK cannot reach** — `@opensea/sdk` 12.5.0 — `extractLinkedWallets`. **Deleted here:** this service reading the `linked_wallets` claim itself. Order and the chain filter stayed ours, for reasons `walletsFromToken` states. **Follow-on, 12.7.0:** `tryDecodeJwtPayload`, the non-throwing form of `decodeJwtPayload`, now the documented way to tell "not a JWT" apart from "JWT, empty claim" — reported because a note here about `extractLinkedWallets` returning `[]` where `decodeJwtPayload` throws surfaced a sharper bug: `decodeJwtPayload` ended in `JSON.parse(json) as Record<string, unknown>`, so a payload of `123` or `[1,2]` parsed fine, the assertion was a lie, and every claim read `undefined` while the token looked readable. It now rejects a non-object payload, which makes `tryDecodeJwtPayload(token) === null` a complete check. **Deleted here:** the `try`/`catch` around `decodeJwtPayload` in `walletFromToken`, `describeTokenShape` and `walletsFromToken` (`service/src/wallet-token.ts`), all three now calling `tryDecodeJwtPayload` directly.
+**14. The token names wallets the SDK cannot reach** — `@opensea/sdk` 12.5.0 — `extractLinkedWallets`. **Deleted here:** this service reading the `linked_wallets` claim itself. Order and the chain filter stayed ours, for reasons `walletsFromToken` states. **Follow-on, 12.7.0:** `tryDecodeJwtPayload`, the non-throwing form of `decodeJwtPayload`, now the documented way to tell "not a JWT" apart from "JWT, empty claim" — reported because a note here about `extractLinkedWallets` returning `[]` where `decodeJwtPayload` throws surfaced a sharper bug: `decodeJwtPayload` ended in `JSON.parse(json) as Record<string, unknown>`, so a payload of `123` or `[1,2]` parsed fine, the assertion was a lie, and every claim read `undefined` while the token looked readable. It now rejects a non-object payload, which makes `tryDecodeJwtPayload(token) === null` a complete check. **Deleted here:** the `try`/`catch` around `decodeJwtPayload` in `walletFromToken`, `describeTokenShape` and `walletsFromToken` (`opensea/service/src/wallet-token.ts`), all three now calling `tryDecodeJwtPayload` directly.
 
 **15. No `fetchImpl` on `PrivyConfig`** — `@opensea/wallet-adapters` 1.2.0. **Deleted here:** the executor's Privy tests replacing `globalThis.fetch` and restoring it afterwards.
 
@@ -282,7 +282,7 @@ see each entry above for what shipped.
 
 Two findings never became entries here: the four wallet-scoped operations that 401 while declaring
 only `ApiKeyAuth`, and the absent `POST /api/v2/auth/tokens/exchange`. Both are documented in
-`service/src/auth.ts` instead, because they shaped that module's whole design rather than leaving a
+`opensea/service/src/auth.ts` instead, because they shaped that module's whole design rather than leaving a
 removable workaround.
 
 **Declined, with reasons, 2026-09-10.**
@@ -307,7 +307,7 @@ honours at 300 seconds — a misconfigured proxy could previously send `retry-af
 11.5 days, or overflow `setTimeout` past ~24.8 days and retry after 1ms with no backoff. Not our
 dependency (we vendor no `@opensea/cli` code), noted here only because a proxy in front of our own
 outbound calls could hit the same class of bug — see `RETRYABLE_STATUSES` and `CALL_DEADLINE_MS` in
-`service/src/opensea.ts`, which already bounds the whole call rather than trusting a header.
+`opensea/service/src/opensea.ts`, which already bounds the whole call rather than trusting a header.
 
 **When you hit a new one:** fix it locally if you must, add it under *Unreported* above, and tell
 Ryan — he works on these packages. An upstream fix helps everyone; a local workaround helps once and

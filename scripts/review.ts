@@ -13,7 +13,7 @@
  *
  * A surface here is anything worth looking at, and how its PNG comes to exist is the surface's own
  * business: the bar is photographed off a live Wayland session with `grim`, the panel states come
- * out of a Quickshell harness, and the devices are *rendered* by `devices/src/review.ts` through the
+ * out of a Quickshell harness, and the devices are *rendered* by `apps/streamdeck/src/review.ts` through the
  * same SVG and the same rasteriser the hardware is painted with. What they share is everything after
  * that — the chapters, the pins, the notes, the walkthrough, the staleness marking and this command.
  *
@@ -55,7 +55,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { deviceCases, renderCases } from "../devices/src/review.ts";
+import { deviceCases, renderCases } from "../apps/streamdeck/src/review.ts";
 import { capturePanelStates, panelCases } from "./panel-states.ts";
 import { page } from "./review-page.ts";
 import { clearFor, clearKey, fileFor, type Placed, shotsFor } from "./review-shots.ts";
@@ -63,7 +63,7 @@ import { clearFor, clearKey, fileFor, type Placed, shotsFor } from "./review-sho
 const run = promisify(execFile);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "review");
-const SRC = join(ROOT, "widget");
+const SRC = join(ROOT, "apps", "widget");
 
 /** A surface worth looking at. `capture` writes the PNG, or throws with a reason to skip it. */
 interface Surface extends Placed {
@@ -331,7 +331,7 @@ const SURFACES: Surface[] = [
  * was already right.
  *
  * A symlinked install (`ln -sfn "$PWD/widget" ...`) makes this permanently a non-issue and is in
- * widget/README.md; this check exists for everyone who followed the other instruction.
+ * apps/widget/README.md; this check exists for everyone who followed the other instruction.
  */
 function warnIfWidgetIsStale(): void {
   const installed = join(homedir(), ".config/omarchy/plugins/anchor.pulse");

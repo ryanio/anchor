@@ -13,6 +13,30 @@ Anchor makes a crypto wallet feel like a native part of the Omarchy desktop. Rea
 thesis, `docs/autonomy.md` for the part that makes it more than a dashboard, and `docs/security.md`
 before touching anything near keys, signing, or the network.
 
+## Layout and the layering rule
+
+Three layers, plus the executor beside them:
+
+- **`platform/`** knows hardware and nothing about OpenSea. `platform/cardputer/` is flint (the
+  Cardputer ADV platform and its example apps), `platform/esp32/` is the Waveshare AMOLED board as an
+  Arduino library (drivers, LVGL config and shell, design primitives, simulator shims, bring-up
+  sketches), `platform/common/` is generic C++ both boards share, and `platform/toolchain.json` pins
+  every firmware tool.
+- **`opensea/`** is the data layer: `opensea/service/` (the read-only data service),
+  `opensea/core/` (OpenSea-specific C++ both boards share) and `opensea/fixtures/` (recorded
+  responses tests read).
+- **`apps/`** is what people see and hack on, kept thin: `apps/cardputer/`, `apps/esp32/`,
+  `apps/widget/`, `apps/streamdeck/`.
+- **`executor/`** stays at the root and outside the layers. It does not move or get renamed without a
+  human (see "Ask a human first").
+- `theme/` holds the design tokens and components, and `theme/omarchy/` the Omarchy themes.
+
+**Code depends downward only.** Nothing under `platform/` includes or imports anything from
+`opensea/` or `apps/`, and nothing under `opensea/` imports from `apps/`. A platform that knows about
+OpenSea cannot be handed to the next app, and an OpenSea layer that knows about a screen cannot be
+shared by the other device. When a platform file seems to need an app's type, the dependency is
+upside down: move the type down, or pass it in.
+
 ## Invariants — never trade these away
 
 1. **Policy is enforced outside the agent.** No code path lets the thing requesting a transaction also
@@ -42,7 +66,7 @@ as the whole picture, so the bar showed one wallet's total — roughly a third o
 under a label reading "9 wallets". A plausible number that is not the number it claims to be, which
 is this project's worst failure mode and its second occurrence.
 
-Three rules came out of it, and `service/src/wallets.test.ts` enforces the first:
+Three rules came out of it, and `opensea/service/src/wallets.test.ts` enforces the first:
 
 1. **A route in `WALLET_ROUTES` reads every wallet**, or it is listed in that test's
    `SINGLE_WALLET` map with a reason about the *data* — a merged history needs a shared time grid,
@@ -51,7 +75,7 @@ Three rules came out of it, and `service/src/wallets.test.ts` enforces the first
 2. **A partial answer is labelled, never trimmed.** One wallet failing leaves a total over the rest
    and an `incomplete` list naming the missing one, and the panel says "8 of 9 wallets". Silently
    dropping it reproduces the bug one layer down.
-3. **Money sums as decimal strings, never through a float.** `service/src/aggregate.ts` does it with
+3. **Money sums as decimal strings, never through a float.** `opensea/service/src/aggregate.ts` does it with
    BigInt at a common scale. A total that disagrees with the pages it was summed from is
    indistinguishable from a broken widget.
 
@@ -141,7 +165,7 @@ success at a byte-identical size. It looked like a tidy zero-cost abstraction an
 did not exist. The check that found it was `compile -v | grep "Using library"`. When a build gets
 *smaller* or stays identical after adding something, that is the reading to distrust.
 
-**Say what the harness cannot see, next to what it can.** `devices/firmware/esp32/sim/` catches
+**Say what the harness cannot see, next to what it can.** `apps/esp32/sim/` catches
 layout, state machines and logic, and it is structurally blind to how the panel is *addressed* — a
 framebuffer does not care which column a rectangle starts on. A whole evening went into text that
 looked italic on the glass and rendered perfectly in the simulator every single time, because the
@@ -153,14 +177,15 @@ not document its blind spots will be trusted past them.
 Four separate things learned about this hardware were already written down in this repository, in
 prose, in the file that discovered them — and then a new file was written without them:
 
-- The CST820 reports a momentary zero finger count mid-contact. `app/sensors.cpp` found that and
-  handles it with a 40ms settle. `pulse_touch.cpp`, written fresh for LVGL, read the register
+- The CST820 reports a momentary zero finger count mid-contact. `sensors.cpp` (now
+  `platform/esp32/src/sensors.cpp`) found that and handles it with a 40ms settle. `pulse_touch.cpp`,
+  written fresh for LVGL, read the register
   straight through, so LVGL saw press/release several times a second and no touch gesture that
   depends on duration could ever work.
 - The panel's corners are not on the glass. That clearance has now been measured by eye **three
-  times** — `sensors/sensors.ino` at 20px, `svg.gridMetrics` at 4.5% of the short side, and
+  times** — `platform/esp32/tools/sensors/sensors.ino` at 20px, `svg.gridMetrics` at 4.5% of the short side, and
   `pulse_wifi.cpp` at 12 and then 20 after a heading came out clipped.
-- `Serial` on the ESP32 *is* the protocol, so nothing may print to it. True of `app/`, not of
+- `Serial` on the ESP32 *is* the protocol, so nothing may print to it. True of the legacy `apps/esp32/legacy/app/`, not of
   `pulse/`, and each file has to know which it is.
 - Every flushed rectangle needs an even column. Documented now, in `docs/devices-esp32.md`.
 
@@ -190,7 +215,7 @@ it is the only place the pixels can come from.
 
 **A portfolio is public data about an address, so an independent device can show one.** This was
 briefly written down here the other way round — that a portfolio needs the PAT and therefore cannot
-live on a handheld unit — and that is wrong twice over. `service/src/auth.ts` says it plainly:
+live on a handheld unit — and that is wrong twice over. `opensea/service/src/auth.ts` says it plainly:
 every route the service calls "needs the API key and nothing else", and `wallets` is a list of
 addresses. An address is configuration, not
 a secret: what it holds is on a public chain and a read-only API key is enough to read it.
@@ -296,7 +321,7 @@ expect to merge `origin/main` before pushing.
 now (see above); rewriting what is already there is not, and it needs a human's word. Once a branch
 is pushed, merge `origin/main` into it rather than rebasing.
 
-**A new workspace is not tested until CI runs it.** `devices/` landed with 188 tests that CI never
+**A new workspace is not tested until CI runs it.** `devices/` (now `apps/streamdeck/`) landed with 188 tests that CI never
 ran, and `check-versions.ts` skipped its engines and its version — both because the workspace list
 was written out by hand, directly under a comment saying a new workspace must not create a drift
 hole. That list is now derived from the directories on disk. Add a workspace and CI picks it up;
@@ -390,7 +415,7 @@ Pin versions. Update deliberately, not incidentally.
 ## Releasing
 
 The project version lives in **`package.json` at the root** and nowhere else by hand.
-`scripts/check-versions.ts` fails CI when `service`, `executor`, `widget`, `devices` or
+`scripts/check-versions.ts` fails CI when `opensea/service`, `executor`, `apps/widget`, `apps/streamdeck` or
 `packaging/PKGBUILD` disagree with it, because nothing else makes independent packages agree. The
 PKGBUILD is the one that bites quietly: it builds from `tag=v$pkgver`, so a stale value produces a
 package that installs an older Anchor than it claims.
@@ -433,17 +458,17 @@ node scripts/review.ts --page-only # rebuild the page over the shots already on 
 node scripts/panel-states.ts       # just the panel gallery
 ```
 
-**The hardware is on the same page, and needs no hardware.** `devices/src/review.ts` renders every
+**The hardware is on the same page, and needs no hardware.** `apps/streamdeck/src/review.ts` renders every
 device — Stream Deck +, XL and Mini, two ESP32 panels, a Cardputer — in every state the panel can be
 in, through the same `Panel`, the same SVG and the same rasteriser the real device is painted
 through. It takes under a second, so it is a loop you use while editing rather than a command you
-run once. Adding a device or a state touches that one file; `devices/src/review.test.ts` fails if a
+run once. Adding a device or a state touches that one file; `apps/streamdeck/src/review.test.ts` fails if a
 failure `state/anchor.ts` can produce has no card on the page.
 
 **The panel has seventeen states and a live machine is in one of them.** Its error and warning screens
 went unreviewed for exactly that reason — there was no way to see them without arranging for the
-condition. `widget/PanelContent.qml` renders from a single reading and takes no action of its own,
-so `widget/gallery/` mounts it against a fixture per state and photographs all seventeen with no
+condition. `apps/widget/PanelContent.qml` renders from a single reading and takes no action of its own,
+so `apps/widget/gallery/` mounts it against a fixture per state and photographs all seventeen with no
 service, no bar and no desktop behind it. Add a state there when you add one to the model; a state
 nobody can look at is a state nobody has designed.
 
@@ -481,7 +506,7 @@ device pixels — neither of which a size change can fix, and both of which a sc
 
 **Install the widget as a symlink, or you will review the wrong build.** Quickshell loads from
 `~/.config/omarchy/plugins/anchor.pulse`, and the documented install is a copy — so a change to
-`widget/` is invisible on the bar until it is copied over and `omarchy restart shell` has run. The
+`apps/widget/` is invisible on the bar until it is copied over and `omarchy restart shell` has run. The
 capture succeeds either way and photographs the old build. `review.ts` warns when the two differ,
 because this cost a round of "the fix did not work" on a fix that was measurably correct, and the
 step after that conclusion is usually to break something that was already right.
