@@ -74,6 +74,35 @@ unusable identities are rejected rather than shortened into a different identity
 cancellation, publication, and identity. Hardware tests must still prove typing and exit remain
 responsive during TLS timeouts and repeated network switches.
 
+Opening Anchor on a unit no desktop has spoken to since boot goes straight to the trending list. A
+two second intro shows once per boot, and any key ends it. The view sends one hello when it opens,
+so a listening desktop can still link; it no longer repeats the hello, or repaints, every two seconds
+while unlinked. Arrow keys on the list repaint the rows the cursor crossed, the row above them and
+the position line, through the same painter as a full paint. In the simulator, twenty frames of
+cursor moves were byte-identical to a build that always painted in full. Frame time on the panel has
+not been measured.
+
+The profile also carries two games. Floor Guess plays higher or lower on Anchor's own trending rows
+and falls back to a saved deck from `firmware/common/fixtures/trending-2026-09-23.json`, labelled on
+screen. Reflex is the template the Cardputer README's first-app guide copies.
+
+### The task watchdog: a fetch worker that waits must yield
+
+The pinned sdkconfig panics when core 0's idle task has not run for 5 s
+(`CONFIG_ESP_TASK_WDT_PANIC=y`, `CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=y`). The fetch worker runs
+at priority 1 on core 0, above idle, so any loop on it that waits without blocking starves idle and
+reboots the unit. Arduino's `Stream::timedRead` is such a loop: it calls `read()` until a byte comes
+or the stream timeout (8 s here) passes. ArduinoJson reads every byte through `readBytes`, which
+uses it. Until December 2026, cancelling a request (closing a token before its holders arrived) made
+the body stream answer -1 immediately, and `timedRead` spun on that for 8 s. A body that stalls for
+over 5 s mid-stream did the same.
+
+`BoundedBodyStream` in `app/src/standalone.cpp` overrides `readBytes` with the loop in
+`app/src/bounded_read.h`, which returns on cancellation and calls `vTaskDelay(1)` on every empty
+poll. Any new code that waits on the worker, or on any task above idle on core 0, needs the same.
+This was found by reading the code and the sdkconfig. The reboot has not been reproduced on a unit,
+and the fix has only been tested on the host.
+
 
 The Cardputer is the third shape in the device family, after the Stream Deck and the ESP32 pulse
 display, and the first one that is *typed at*. That single fact is what makes it worth a design
