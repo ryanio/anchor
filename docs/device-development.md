@@ -11,15 +11,90 @@ The ESP32 driver is based on one measured V2 unit. The revisions of the other in
 not been observed. Check each back label against the
 [`physical device inventory`](device-hardware.md) before treating it as a V2 board.
 
+## Flash from a Mac in 5 minutes
+
+Both boards plug in over USB-C, need no driver, and show up as `/dev/cu.usbmodem*` on macOS and
+`/dev/ttyACM*` on Linux. The first bootstrap downloads the board toolchains, about 1 GB, so start it
+before you need it.
+
+1. Install the prerequisites once. The Command Line Tools give the compiler, `make` and `ar`;
+   Homebrew's `node` is the Node 26 that [`.node-version`](../.node-version) pins, and
+   `python@3.12` runs PlatformIO.
+
+   ```bash
+   xcode-select --install
+   brew install node python@3.12
+   ```
+
+2. Clone and bootstrap. `bootstrap` creates PlatformIO in its own venv and downloads the pinned,
+   checksum-verified Arduino CLI, then installs the board packages. It does not touch anything
+   outside the checkout.
+
+   ```bash
+   git clone --recurse-submodules https://github.com/ryanio/anchor.git && cd anchor
+   npm ci
+   node scripts/device.ts bootstrap cardputer   # or esp32, or all
+   ```
+
+3. Plug in one unit and flash it. `flash` builds from the pinned toolchain, reads the chip first,
+   and writes only the app, so the unit keeps its saved Wi-Fi.
+
+   ```bash
+   node scripts/device.ts flash cardputer       # M5Stack Cardputer-ADV
+   node scripts/device.ts flash esp32           # Waveshare ESP32-S3-Touch-AMOLED-1.8
+   ```
+
+4. Watch it boot. Ctrl+C stops the monitor.
+
+   ```bash
+   node scripts/device.ts monitor cardputer
+   ```
+
+A Cardputer and a Waveshare display look identical on USB (both `303a:1001`). With more than one
+unit attached, `flash` lists the ports and asks for `--port`. Add `--dry-run` to run every check
+without writing.
+
+Without a `secrets.h` the unit's OpenSea reader is compiled in its disabled state, and `flash` says
+so. With one, the key is compiled into the image and stored in plain text in the unit's flash, where
+anyone holding the unit can read it over USB. Only ever build with a read-only key.
+
+### What `flash` checks before it writes
+
+- The port is free. A serial monitor or logger holding it steals bytes from esptool, and that has
+  stranded a unit in its ROM bootloader before. `flash` names the process (`lsof` on macOS, `/proc`
+  on Linux) and stops.
+- The chip is the board you named: an 8 MB Cardputer or a 16 MB Waveshare, read with the esptool
+  inside the pinned toolchain. A wrong board stops before anything is built or written. Pass
+  `--expect-mac <mac>` to pin one exact unit.
+- The unit's partition table matches the build's, and its OTA selection boots `app0`. The app is
+  written at the `app0` offset read from the build's own partition table (`0x10000` for both boards
+  today). If either check fails, writing only the app would not change what runs, so `flash` stops
+  and suggests `--full`.
+
+After writing, esptool verifies the data on the unit and resets it, and `flash` prints the image size
+and hash.
+
+### Recovering a unit
+
+- **esptool cannot connect.** Unplug the unit and plug it back in, then run `flash` again. A unit
+  that stopped answering once came back this way.
+- **Still nothing, or the screen stays dark.** Hold **G0** (Cardputer, the button on the side) or
+  **BOOT** (Waveshare) while plugging the cable in. That starts the ROM download mode, which always
+  answers. Run `flash` again, then unplug and replug to boot the new image.
+- **New, bricked, or running other firmware.** `node scripts/device.ts flash <target> --full` writes
+  the bootloader, partition table, OTA selection and app as one image from `0x0`. It erases saved
+  Wi-Fi and everything else on the unit.
+
 ## Prerequisites
 
 Use the Node version in [`.node-version`](../.node-version), plus `git`, Python 3 with `venv`, `make`,
-a C and C++ compiler, `ar`, SDL2, and ImageMagick. On macOS, install the Xcode Command Line Tools for
-the system compiler, `make`, and `ar`, then install the remaining packages:
+a C and C++ compiler, `ar`, SDL2, and ImageMagick. SDL2 and ImageMagick are only for the simulators;
+building and flashing need neither. On macOS, install the Xcode Command Line Tools for the system
+compiler, `make`, and `ar`, then install the remaining packages:
 
 ```bash
 xcode-select --install
-brew install python sdl2 imagemagick
+brew install node python@3.12 sdl2 imagemagick
 ```
 
 On Ubuntu, install the packages used by the firmware CI job:
@@ -28,17 +103,15 @@ On Ubuntu, install the packages used by the firmware CI job:
 sudo apt-get install build-essential libsdl2-dev imagemagick python3-venv
 ```
 
-Download Arduino CLI 1.5.1 from the
-[`v1.5.1` release](https://github.com/arduino/arduino-cli/releases/tag/v1.5.1), verify the archive
-against the published
-[`1.5.1-checksums.txt`](https://github.com/arduino/arduino-cli/releases/download/v1.5.1/1.5.1-checksums.txt),
-and place the binary at `.cache/device/bin/arduino-cli`. Install PlatformIO Core 6.2.0 into the
-isolated path the device command detects:
+On Arch and Omarchy, install `base-devel`, `python` and `imagemagick`, plus Arch's SDL2 package for
+the Cardputer simulator:
 
 ```bash
-python3 -m venv .cache/device/platformio/venv
-.cache/device/platformio/venv/bin/pip install "platformio==6.2.0"
+sudo pacman -S --needed base-devel python imagemagick
 ```
+
+On Linux, if esptool reports "permission denied" on `/dev/ttyACM0`, add yourself to the group that
+owns it (`ls -l /dev/ttyACM0` shows it: `uucp` on Arch, `dialout` on Ubuntu) and log in again.
 
 The repository command is the supported entry point for both targets. Run the root bootstrap first
 in a new worktree, then bootstrap the device toolchains:
@@ -49,18 +122,33 @@ node scripts/device.ts bootstrap all
 node scripts/device.ts doctor all
 ```
 
-`bootstrap` requires the Arduino CLI and PlatformIO Core versions recorded in
-[`devices/toolchain.json`](../devices/toolchain.json). CI installs both into the cache paths below.
-Local runs may provide the exact versions on `PATH`, or set `ANCHOR_ARDUINO_CLI` and `ANCHOR_PIO` to
-their binaries. Bootstrap then installs the pinned direct board packages and libraries, vendor
-source, and Cardputer flint submodule. The board packages resolve their compiler support tools as
-transitive dependencies. Device toolchain state and board output stay under `.cache/device/`:
+`bootstrap` installs the Arduino CLI and PlatformIO Core versions recorded in
+[`devices/toolchain.json`](../devices/toolchain.json) when they are missing. Arduino CLI is downloaded
+from its GitHub release for macOS (Apple Silicon or Intel) or Linux (x86_64 or arm64) and checked
+against the SHA-256 pinned in the manifest before it is unpacked to `.cache/device/bin/arduino-cli`.
+PlatformIO Core is installed with `pip` into `.cache/device/platformio/venv`, using the first of
+`python3.12`, `python3.13`, `python3.11`, `python3.10` and `python3` on `PATH`. PlatformIO 6.2.0 is
+unproven on Python 3.14 and later, so a named older Python wins, and bootstrap warns when it has to
+use a newer one. Set `ANCHOR_PYTHON` to choose the interpreter. Local runs may instead provide the
+exact versions on `PATH`, or set `ANCHOR_ARDUINO_CLI` and `ANCHOR_PIO` to their binaries, and
+bootstrap then installs neither.
+
+A venv's `python` is a symlink to the interpreter that created it. When Homebrew removes that Python
+on an upgrade, every script in the venv fails to start, and the error names the script (`pio`)
+rather than the missing interpreter. The device command checks for that, says which interpreter is
+gone, and prints the command that recreates the venv. `bootstrap cardputer` rebuilds it in place.
+
+Bootstrap then installs the pinned direct board packages and libraries, vendor source, and Cardputer
+flint submodule. The board packages resolve their compiler support tools as transitive dependencies.
+Device toolchain state and board output stay under `.cache/device/`:
 
 - `arduino/` holds Arduino data, downloads, and the user library directory.
 - `platformio/` holds the PlatformIO virtual environment, packages, and cache.
 - `vendor/` holds pinned vendor source checkouts.
 - `tools/` holds the native Arduino ctags fallback on Apple Silicon.
+- `bin/` holds the Arduino CLI that bootstrap downloads.
 - `build/` holds board and Cardputer simulator output. `sim/` holds smoke-test frames.
+  `build/flash/` holds the merged image `flash --full` writes.
 
 The ESP32 simulator keeps its compiled LVGL archive under
 `devices/firmware/esp32/sim/build/`, its existing local compiler cache. CI does not cache either
@@ -119,7 +207,8 @@ Unknown paths or an unavailable Git comparison select both targets. Each cache k
 `devices/toolchain.json`, so bootstrap validates the pinned dependency set after a pin changes.
 Each selected target runs its simulator before the slower physical builds to report failures sooner.
 
-These commands never upload to hardware. A simulator checks layout, state transitions, and host-side
+`doctor`, `bootstrap`, `build` and `sim` never upload to hardware; only `flash` does, and it refuses
+to run under `CI=true`. A simulator checks layout, state transitions, and host-side
 logic. It cannot measure panel addressing, color order, touch coordinates, radio behavior, battery
 life, or physical controls. Record hardware findings in the relevant device document before changing
 a driver:
