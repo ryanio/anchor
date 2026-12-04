@@ -21,7 +21,7 @@ data service does not do at all.
 
 *Verified.* `ChainIdentifier` in `@opensea/api-types` is a union of 29 slugs, and `solana` is one of
 them, sitting between `bera_chain` and `shape` with nothing special about it. The SDK's `Chain` enum
-has exactly the same 29 values — `service/src/chains.ts` proves that at compile time rather than
+has exactly the same 29 values — `opensea/service/src/chains.ts` proves that at compile time rather than
 keeping a copy, so a chain added upstream is a typecheck failure here rather than a slug Anchor
 silently refuses.
 
@@ -56,7 +56,7 @@ the object with a comment at each site. Worth fixing upstream.
 - **EVM** — `0x` followed by 40 hex characters.
 - **Solana** — base58 that decodes to exactly 32 bytes, with no `0x` prefix. Length alone is not
   enough: base58 is not fixed-width, so a 32-byte key is 32–44 characters and a 44-character string
-  can decode to 33 bytes. `service/src/chains.ts` decodes rather than pattern-matching.
+  can decode to 33 bytes. `opensea/service/src/chains.ts` decodes rather than pattern-matching.
 
 Neither `@opensea/sdk` nor `@opensea/api-types` offers a validator for this. The SDK exports
 `checksumAddress`, which is EVM-only and throws on anything else; the spec's `SolanaAddress` and
@@ -66,7 +66,7 @@ in a Solana-only config is a typo, and finding out at startup beats a 400 three 
 
 ## Where chains genuinely diverge: writing
 
-None of this is in `service/`, which is read-only by construction. It is here because the agent side
+None of this is in `opensea/service/`, which is read-only by construction. It is here because the agent side
 will meet it, and because "Solana is just a slug" stops being true the moment something signs.
 
 ### Seaport order construction is EVM-only

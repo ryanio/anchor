@@ -69,12 +69,12 @@ and the named residual risks — is in [autonomy.md](autonomy.md).
   the control passed for the wrong reason. See the "Measuring things" section of `AGENTS.md`, which
   exists because of it.
 
-  `service/src/auth.ts` still mints a wallet JWT from a PAT stored as `opensea-pat`, but it gates
+  `opensea/service/src/auth.ts` still mints a wallet JWT from a PAT stored as `opensea-pat`, but it gates
   nothing and no route Anchor calls needs one. If a PAT is ever stored it gets **no**
   environment-variable escape hatch, because unlike the API key it carries whatever scopes it was
   created with, which can include write scopes — the executor's credentials follow the same rule.
   No credential appears in a log line or an error message: every error the service produces is built
-  from a status code we recognise, never from a response body. See `service/README.md`.
+  from a status code we recognise, never from a response body. See `opensea/service/README.md`.
 
 ## Data
 

@@ -70,14 +70,25 @@ These are not negotiable, and they shape the architecture:
 
 ## Layout
 
+Three layers, and code only depends downward: `apps/` on `opensea/` and `platform/`, `opensea/` on
+`platform/`, `platform/` on nothing here. `AGENTS.md` has the rule.
+
 | Path | What |
 |---|---|
-| `service/` | Local read-only data service. Everything else reads from here |
-| `widget/` | Quickshell top-bar widget |
-| `executor/` | Policy-bound execution seam (roadmap step 6) |
-| `devices/` | Stream Deck, ESP32 and Cardputer support, opt-in |
+| `platform/cardputer/` | flint, the M5Stack Cardputer ADV platform: menu, keyboard, store, network, simulator, and its example apps |
+| `platform/esp32/` | The Waveshare ESP32-S3-Touch-AMOLED-1.8 as an Arduino library: touch, power, IMU, audio, Wi-Fi settings, LVGL config, design primitives, simulator shims, bring-up sketches |
+| `platform/common/` | Generic C++ both boards share: request gate, freshness, number formatting |
+| `platform/toolchain.json` | Every pinned firmware tool, board package and library |
+| `opensea/service/` | Local read-only data service. Everything else reads from here |
+| `opensea/core/` | OpenSea-specific C++ both boards share: token identity, trending rows |
+| `opensea/fixtures/` | Recorded OpenSea responses the firmware tests read |
+| `apps/cardputer/` | The Anchor app for the Cardputer, built against flint |
+| `apps/esp32/` | The pulse display's screens, built on `platform/esp32` |
+| `apps/widget/` | Quickshell top-bar widget |
+| `apps/streamdeck/` | Stream Deck support, and the device review renderer, opt-in |
+| `executor/` | Policy-bound execution seam (roadmap step 6). Outside the layers on purpose: it does not move without a human |
 | `theme/` | The design system: `tokens.css` and `components.css`. Gallery and palette extraction are planned |
-| `themes/` | Omarchy themes authored for this project |
+| `theme/omarchy/` | Omarchy themes authored for this project |
 | `site/` | The project site and build diary |
 | `scripts/` | Repo tooling: version and contrast checks, review capture, device builds and flashing |
 | `packaging/` | Arch packaging, targeting the `[omarchy]` repo |
@@ -122,7 +133,7 @@ overwrites your setup.
 | Cache and last-known reading | `$XDG_DATA_HOME/anchor`, `$XDG_STATE_HOME/anchor` | the service and the widget |
 
 The one file in the repository that looks like configuration is
-[`devices/config/panel.json`](devices/config/panel.json), and it is the *packaged default* — copy it
+[`apps/streamdeck/config/panel.json`](apps/streamdeck/config/panel.json), and it is the *packaged default* — copy it
 to `~/.config/anchor/devices.json` and edit that instead. Anchor reads yours first and only falls
 back to the packaged one.
 

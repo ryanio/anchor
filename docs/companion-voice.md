@@ -17,7 +17,7 @@ The probe found an ES8311 audio codec at I2C `0x18` beside the touch controller,
 real-time clock. Waveshare's own source for this board lists a microphone and a speaker on that
 codec and gives the pins, which
 [the ESP32 notes](devices-esp32.md#the-microphone-and-speaker) tabulate.
-`devices/firmware/esp32/audio/audio.ino` checked them on our unit on 2026-09-25: a 1 kHz tone
+`platform/esp32/tools/audio/audio.ino` checked them on our unit on 2026-09-25: a 1 kHz tone
 played and recorded at once rose over 90 dB above silence at the microphone in every cycle, so sound
 crossed from speaker to microphone, and three seconds of speech played back sounded good to the
 person holding it. The microphone clips on the unit's own speaker at the test's levels, so the

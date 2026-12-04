@@ -708,6 +708,19 @@ missing length is now accepted, and the size limit is enforced by counting bytes
 
 ### Changed
 
+Anchor is a layered monorepo. `platform/` holds the hardware (flint for the Cardputer at
+`platform/cardputer/`, the ESP32 board as an Arduino library at `platform/esp32/`, shared C++ at
+`platform/common/`, and the pinned toolchain), `opensea/` holds the data service, the OpenSea C++
+both boards share and the recorded fixtures, and `apps/` holds the Cardputer and ESP32 apps, the
+widget and the Stream Deck. The Omarchy themes are at `theme/omarchy/`, and `executor/` did not
+move. Code depends downward only, as `AGENTS.md` says. flint is plain files now rather than a
+submodule, imported from `ryanio/cardputer` at `617f3bf`, so a clone needs no
+`--recurse-submodules`; that repository is archived and keeps flint's history. flint's own apps are
+in `platform/cardputer/examples/`. No firmware behaves differently. The Cardputer image is 820 bytes
+and the ESP32 image 240 bytes smaller, from shorter source paths in assertion strings and a link
+order change. An untracked ESP32 `secrets.h` moves to `apps/esp32/pulse/secrets.h`, a Cardputer one
+to `apps/cardputer/src/secrets.h`. The widget's start hint names `node opensea/service/src/index.ts`.
+
 The ESP32's palette moved towards black for the AMOLED, and its dim text is lighter: it measured
 3.0:1 against the old background, under the 4.5:1 that body text needs, and is 5.3:1 now. Prices and
 the portfolio total use the hero size, and list rows separate the chain and the change with a dot.

@@ -32,18 +32,22 @@ function inRepository(run) {
 }
 
 describe("firmware path classification", () => {
-  test("selects source, shared headers, submodules, toolchains, and build inputs", () => {
+  test("selects source, shared headers, the flint link, toolchains, and build inputs", () => {
     for (const path of [
-      "devices/firmware/cardputer/app/src/anchor.cpp",
-      "devices/firmware/common/feed.h",
-      "devices/firmware/cardputer/flint",
-      "devices/toolchain.json",
+      "apps/cardputer/src/anchor.cpp",
+      "apps/cardputer/flint",
+      "platform/cardputer/src/ui.cpp",
+      "platform/cardputer/examples/maze.cpp",
+      "platform/esp32/src/pulse_touch.cpp",
+      "platform/common/request_gate.h",
+      "opensea/core/trending_rows.h",
+      "opensea/fixtures/trending-2026-09-23.json",
+      "platform/toolchain.json",
       "scripts/device.ts",
       "scripts/device-new-helper.ts",
       "package.json",
       "package-lock.json",
       ".node-version",
-      ".gitmodules",
       ".github/workflows/ci.yml",
     ]) {
       assert.equal(classifyFirmwareChanges([path]).run, true, path);
@@ -54,12 +58,13 @@ describe("firmware path classification", () => {
     for (const path of [
       "CHANGELOG.md",
       "docs/devices.md",
-      "service/src/index.ts",
+      "opensea/service/src/index.ts",
       "executor/src/index.ts",
-      "widget/Pulse.qml",
+      "apps/widget/Pulse.qml",
       "site/build.ts",
-      "devices/src/panel.ts",
-      "devices/package-lock.json",
+      "theme/omarchy/harbor/colors.toml",
+      "apps/streamdeck/src/panel.ts",
+      "apps/streamdeck/package-lock.json",
     ]) {
       assert.equal(classifyFirmwareChanges([path]).run, false, path);
     }
@@ -67,28 +72,32 @@ describe("firmware path classification", () => {
 
   test("selects only the target whose private inputs changed", () => {
     const paths = [
-      "devices/firmware/cardputer/app/src/anchor.cpp",
-      "devices/firmware/esp32/pulse/pulse.ino",
+      "apps/cardputer/src/anchor.cpp",
+      "apps/esp32/pulse/pulse.ino",
       "docs/device-development.md",
     ];
 
     assert.deepEqual(classifyFirmwareChanges(paths, "cardputer"), {
       run: true,
-      relevant: ["devices/firmware/cardputer/app/src/anchor.cpp"],
+      relevant: ["apps/cardputer/src/anchor.cpp"],
     });
     assert.deepEqual(classifyFirmwareChanges(paths, "esp32"), {
       run: true,
-      relevant: ["devices/firmware/esp32/pulse/pulse.ino"],
+      relevant: ["apps/esp32/pulse/pulse.ino"],
     });
+    assert.deepEqual(firmwareTargetsForPath("platform/cardputer/flint.ini"), ["cardputer"]);
+    assert.deepEqual(firmwareTargetsForPath("platform/esp32/src/lv_conf.h"), ["esp32"]);
     assert.deepEqual(classifyFirmwareChanges([paths[0]], "esp32"), { run: false, relevant: [] });
     assert.deepEqual(classifyFirmwareChanges([]), { run: false, relevant: [] });
   });
 
   test("selects both targets for shared, tooling, root, and unknown inputs", () => {
     for (const path of [
-      "devices/firmware/common/request_gate.h",
+      "platform/common/request_gate.h",
+      "opensea/core/token_identity.h",
       "scripts/device.ts",
-      "devices/toolchain.json",
+      "platform/toolchain.json",
+      "platform/desktop/new.cpp",
       "new-build-system/config.toml",
     ]) {
       assert.deepEqual(firmwareTargetsForPath(path), ["cardputer", "esp32"], path);
@@ -110,10 +119,10 @@ describe("git range classification", () => {
       assert.equal(classifyGitRange(base, docsHead, root).run, false);
 
       git("checkout", "--quiet", "--detach", base);
-      const firmwareHead = commit("devices/firmware/common/shared header.h", "#pragma once\n", "firmware");
+      const firmwareHead = commit("platform/common/shared header.h", "#pragma once\n", "firmware");
       const result = classifyGitRange(base, firmwareHead, root);
       assert.equal(result.run, true);
-      assert.deepEqual(result.relevant, ["devices/firmware/common/shared header.h"]);
+      assert.deepEqual(result.relevant, ["platform/common/shared header.h"]);
 
       // Classification is tied to the supplied event SHAs, not the currently checked-out branch.
       assert.equal(classifyGitRange(base, docsHead, root).run, false);
@@ -129,9 +138,9 @@ describe("git range classification", () => {
 
   test("a rename out of firmware still selects the build", () => {
     inRepository(({ root, git, commit }) => {
-      const base = commit("devices/firmware/common/old.h", "#pragma once\n", "base");
+      const base = commit("platform/common/old.h", "#pragma once\n", "base");
       mkdirSync(join(root, "docs"), { recursive: true });
-      git("mv", "devices/firmware/common/old.h", "docs/old.md");
+      git("mv", "platform/common/old.h", "docs/old.md");
       git("commit", "-m", "move documentation");
       const head = git("rev-parse", "HEAD");
       assert.equal(classifyGitRange(base, head, root).run, true);
@@ -141,16 +150,12 @@ describe("git range classification", () => {
   test("classifies target-specific git ranges independently", () => {
     inRepository(({ root, git, commit }) => {
       const base = commit("README.md", "base\n", "base");
-      const cardputerHead = commit(
-        "devices/firmware/cardputer/app/src/main.cpp",
-        "int main() {}\n",
-        "cardputer",
-      );
+      const cardputerHead = commit("apps/cardputer/src/main.cpp", "int main() {}\n", "cardputer");
       assert.equal(classifyGitRange(base, cardputerHead, root, "cardputer").run, true);
       assert.equal(classifyGitRange(base, cardputerHead, root, "esp32").run, false);
 
       git("checkout", "--quiet", "--detach", base);
-      const esp32Head = commit("devices/firmware/esp32/pulse/pulse.ino", "void setup() {}\n", "esp32");
+      const esp32Head = commit("apps/esp32/pulse/pulse.ino", "void setup() {}\n", "esp32");
       assert.equal(classifyGitRange(base, esp32Head, root, "cardputer").run, false);
       assert.equal(classifyGitRange(base, esp32Head, root, "esp32").run, true);
     });

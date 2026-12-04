@@ -95,7 +95,7 @@ No contract change needed for any of the above — `tap` and `swipe` are already
 
 ### Confirmed present (measured on the bus)
 
-Waveshare ESP32-S3-Touch-AMOLED-1.8, V2. From the I2C probe (`devices/firmware/esp32/probe/`),
+Waveshare ESP32-S3-Touch-AMOLED-1.8, V2. From the I2C probe (`platform/esp32/tools/probe/`),
 every device on the bus identified by its own identity register, not by address alone. "Present on
 the bus" and "answers usefully" are two different measurements, and the first two rows are where
 they come apart:
@@ -126,7 +126,7 @@ what nobody had wired up yet.
 
 What replaced it, and in which of the three states each part sits:
 
-- **Measured on hardware.** A bringup sketch, `devices/firmware/esp32/sensors/sensors.ino`, in the
+- **Measured on hardware.** A bringup sketch, `platform/esp32/tools/sensors/sensors.ino`, in the
   shape `probe/` established, asked both chips what they say when a person actually uses them. The
   **IMU answered completely**: WHO_AM_I 0x05, revision 0x7C, control registers reading back exactly
   as written, and a clean 1.05g gravity vector at the ±2g scale factor. It also found two things
@@ -158,7 +158,7 @@ actually sends, and it now names tap and swipe rather than nothing.
 The screen-shaped page the design record asked for exists: `Panel.pulseDetail()` gives the four
 rotating pages an ambient `detail` surface — portfolio stats over rotating art, gallery as a
 full-bleed frame for one piece, and the same treatment for trending tokens and NFT collections —
-instead of the list-of-rows every other page gets, with review cards in `devices/src/review.ts` so
+instead of the list-of-rows every other page gets, with review cards in `apps/streamdeck/src/review.ts` so
 it can be looked at rather than reasoned about. Two things ride on that rotation: a sync bar drawn
 from `rotationProgress()`, which makes visible the agreement several units already had for free
 (the index is a function of the wall clock, not of per-process state), and tap-to-advance, which
@@ -294,7 +294,7 @@ shape being right rather than the feel:
   the data service, which is explicitly out of scope for the device layer. `Surface`'s `detail` kind
   exists now — it landed for the ESP32's ambient page — and is directly reusable here with no further
   contract work: the Cardputer side of this feature is more ready than the design record believed,
-  and the remaining work is entirely in `service/` and `executor/`, not in the device layer.
+  and the remaining work is entirely in `opensea/service/` and `executor/`, not in the device layer.
 - **Nothing about this device should render an approval affordance beyond "look at this on the
   desktop."** Restated here because it is the one idea in this audit where the temptation runs the
   other way — a keyboard *feels* like an obvious place to type "yes" — and `docs/devices-cardputer.md`
@@ -345,7 +345,7 @@ What is left divides cleanly, and the division is more useful than the list:
   and the physical unit, not an engineer. The habit this project keeps insisting on applies hardest
   here: a device that compiles is not a device that works, and "the code is on the board" is a claim
   whose falsification test is somebody's finger.
-- **Scope decisions, not wiring** — the proposal queue (needs a `/proposals` route in `service/`),
+- **Scope decisions, not wiring** — the proposal queue (needs a `/proposals` route in `opensea/service/`),
   and ESP32 battery/RTC (needs a decision about whether that display is allowed to stop being
   USB-tethered). Both have a paragraph in the relevant design record making the case; neither has
   been overtaken by anything landed since.

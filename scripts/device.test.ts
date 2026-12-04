@@ -20,6 +20,7 @@ import {
   pathsForRoot,
   platformioConfig,
   platformioEnvironment,
+  verifyFlint,
 } from "./device.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -135,6 +136,10 @@ describe("tool isolation", () => {
       assert.ok(config.indexOf("m5stack/M5Unified@") < config.indexOf("m5stack/M5Cardputer@"));
       assert.equal(config.includes("project_dir ="), false, "project location comes from pio run -d");
       assert.equal(generated.endsWith("/anchor-cardputer-project/platformio.ini"), true);
+      assert.ok(
+        config.includes(`extra_configs = ${join(ROOT, manifest.cardputer.platformDir, "flint.ini")}`),
+        "flint.ini comes from the imported platform, not a submodule",
+      );
     } finally {
       rmSync(cache, { recursive: true, force: true });
     }
@@ -177,17 +182,16 @@ describe("tool isolation", () => {
 });
 
 describe("build command construction", () => {
-  test("the ESP32 compile selects only the pinned GFX vendor library", () => {
+  test("the ESP32 compile selects only the pinned GFX vendor library and the platform library", () => {
     const manifest = loadToolchain(ROOT);
     const paths = pathsForRoot(ROOT);
     const args = esp32CompileArgs(ROOT, paths, manifest, join(paths.build, "test"), true);
-    const library = args.indexOf("--library");
-    assert.ok(library >= 0);
+    const libraries = args.flatMap((arg, i) => (arg === "--library" ? [args[i + 1]] : []));
     assert.equal(args.includes("--libraries"), false);
-    assert.equal(
-      args[library + 1],
+    assert.deepEqual(libraries, [
       join(paths.waveshare, "examples/arduino-v2/libraries/GFX_Library_for_Arduino"),
-    );
+      join(ROOT, "platform/esp32"),
+    ]);
     assert.ok(args.includes(manifest.esp32.fqbn));
     assert.ok(args.includes(join(ROOT, manifest.esp32.sketch)));
   });
@@ -233,11 +237,28 @@ describe("failure behavior", () => {
   test("CI sentinel refuses source-tree credential files without reading them", () => {
     const root = mkdtempSync(join(tmpdir(), "anchor-device-secrets-test-"));
     try {
-      const secret = join(root, "devices/firmware/esp32/app/secrets.h");
+      const secret = join(root, "apps/esp32/pulse/secrets.h");
       mkdirSync(dirname(secret), { recursive: true });
       writeFileSync(secret, "this does not need to be valid or read");
       assert.throws(() => assertNoLocalSecrets(root, "esp32"), /refuses local credential files/);
       assert.doesNotThrow(() => assertNoLocalSecrets(root, "cardputer"));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("flint is the imported platform, reached through the app's symlink", () => {
+    const manifest = loadToolchain(ROOT);
+    assert.doesNotThrow(() => verifyFlint(ROOT, manifest));
+    const root = mkdtempSync(join(tmpdir(), "anchor-device-flint-test-"));
+    try {
+      assert.throws(() => verifyFlint(root, manifest), /flint is missing/);
+      mkdirSync(join(root, manifest.cardputer.platformDir), { recursive: true });
+      writeFileSync(join(root, manifest.cardputer.platformDir, "flint.ini"), "");
+      // What a checkout without symlink support leaves: the link target as a plain file.
+      mkdirSync(join(root, manifest.cardputer.project), { recursive: true });
+      writeFileSync(join(root, manifest.cardputer.project, "flint"), "../../platform/cardputer");
+      assert.throws(() => verifyFlint(root, manifest), /must be a symlink/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

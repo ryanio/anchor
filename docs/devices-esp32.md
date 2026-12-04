@@ -14,6 +14,16 @@ The supported target is the Waveshare AMOLED `pulse/` firmware described in
 [device development](device-development.md). It fetches and renders on the device. Earlier USB
 pixel transport and provisioning proposals later in this document are historical designs.
 
+**Where the files are now.** This document predates the layered layout and uses the old short
+paths. The pulse sketch, its screens and the feed are in `apps/esp32/pulse/`. The hardware modules
+(`pulse_touch`, `pulse_power`, `pulse_imu`, `pulse_audio`, `pulse_wifi`, `pulse_keypad`,
+`pulse_design`, `pulse_ui`, `pulse_charm_model.h`, `lv_conf.h`) and `sensors.{h,cpp}` are in
+`platform/esp32/src/`. The bring-up sketches (`probe/`, `panel/`, `panelsweep/`, `sensors/`, `audio/`,
+`psram/`) are in `platform/esp32/tools/`. `sim/lvgl.sh` and the pulse sim are in `apps/esp32/sim/`,
+the shared shims (`sim/include/`) in `platform/esp32/sim/`. Host checks are split between
+`platform/esp32/host/` and `apps/esp32/host/`. The host-fed blitter (`app/`, `src/anchor_pulse.c`,
+`sim/run.sh`) is in `apps/esp32/legacy/`.
+
 The ambient screen has an Explore button. Explore lists trending tokens, opens a token's price,
 24h change, volume, and full identity, and links to the configured portfolio and Wi-Fi settings.
 The list, details, and portfolio use the existing LVGL chooser components. Each row is a 28 px
@@ -30,11 +40,11 @@ state, after checking the request generation. Previous wallet totals are cleared
 list changes. Transport phases and response-body time are bounded; cancellation lets the worker
 unwind its own HTTP/TLS objects.
 
-Trending rows are read with the Cardputer's reader, `firmware/common/trending_rows.h`, and prices,
+Trending rows are read with the Cardputer's reader, `opensea/core/trending_rows.h`, and prices,
 volumes, changes and portfolio totals are formatted with its rules from
-`firmware/common/display_format.h`. Cached readings describe their age with
-`firmware/common/freshness.h`. `sim esp32` runs the shared reader over a captured live trending
-response in `firmware/common/fixtures/`.
+`platform/common/display_format.h`. Cached readings describe their age with
+`platform/common/freshness.h`. `sim esp32` runs the shared reader over a captured live trending
+response in `opensea/fixtures/`.
 
 Up to four successfully joined networks are remembered. Selecting a remembered network reuses its
 password. A failed replacement preserves and restores the previous good configuration. Wi-Fi
@@ -333,7 +343,7 @@ independent `pulse/` build. Its network fetches and rendering run on the device,
 The second Anchor device, and the first that is not on a bus.
 
 The Stream Deck taught the device layer what a device is: it declares slots, Anchor paints surfaces
-into them, and it emits input. `devices/src/types.ts` is deliberately medium-neutral about all
+into them, and it emits input. `apps/streamdeck/src/types.ts` is deliberately medium-neutral about all
 three. This document is what happens when that abstraction meets a device that is a small computer
 on a network rather than a peripheral on a cable, and it exists because three of the answers are not
 obvious and one of them is a security decision.
@@ -387,7 +397,7 @@ it is the reviewed reason this design needs sign-off on.
 ### The cable comes first
 
 Everything above describes the display on a shelf, and it is still the end state. The firmware in
-`devices/firmware/esp32/` speaks the identical protocol over **USB CDC serial**, and that is how the
+`platform/esp32/` speaks the identical protocol over **USB CDC serial**, and that is how the
 first Anchor frame on real glass arrived — down a cable, not a radio. It is still how every frame
 arrives today: there is no Wi-Fi and no TLS-PSK in the running firmware, which is a deliberate
 ordering rather than an unfinished one.
@@ -699,7 +709,7 @@ SDA=8/SCL=9 — the ESP32-S3 Arduino defaults — found nothing, and read the si
 > and a default constant is exactly what goes unlooked-at. The claim then survived a merge, because
 > the number it produced looked like data.
 
-`devices/firmware/esp32/probe/` replaces the assumption with a measurement, and takes no pin map on
+`platform/esp32/tools/probe/` replaces the assumption with a measurement, and takes no pin map on
 faith. It drives each safe GPIO's internal pull-down (~45k) and reports every pin an external pull-up
 still holds high, on the physical grounds that an I2C bus carries pull-ups of a few kilohms and very
 little else does. Twenty-seven candidate pins become five, and five become one bus.
@@ -769,7 +779,7 @@ the clearance is by looking at a unit.
 | `svg.gridMetrics` | 4.5% of the short side | 17 px here |
 | `pulse_wifi.cpp` | 12, then 20 after the "Wi-Fi" heading came out clipped | 20 px |
 
-It lives in one place now — `INSET` in `devices/firmware/esp32/pulse/pulse_design.h` — and every
+It lives in one place now — `INSET` in `platform/esp32/src/pulse_design.h` — and every
 layout in that firmware is positioned against the safe rectangle it defines (20, 20)–(348, 428)
 rather than against the panel.
 
@@ -847,7 +857,7 @@ agree on all of it:
 
 - **M5Unified**, `src/utility/power/AXP2101_Class.cpp` — M5Stack's own driver for the AXP2101 on the
   Cardputer ADV, which is already checked out in this repository under
-  `devices/firmware/cardputer/.pio/libdeps/`. A driver with hardware behind it, on this desk.
+  `apps/cardputer/.pio/libdeps/`. A driver with hardware behind it, on this desk.
 - **XPowersLib** (`lewisxhe/XPowersLib`) — `src/REG/AXP2101Constants.h` for the addresses,
   `src/XPowersAXP2101.hpp` for the bit meanings. The library Waveshare's own examples for this board
   pull in.
@@ -956,7 +966,7 @@ input mask meant "nobody wired it up", written in a comment as though it were a 
 hardware. It is the `amoled-466` mistake in a different register: a plausible sentence standing in
 for a question nobody asked.
 
-`devices/firmware/esp32/sensors/sensors.ino` is a standalone bringup sketch in the shape `probe/`
+`platform/esp32/tools/sensors/sensors.ino` is a standalone bringup sketch in the shape `probe/`
 established, and it asks the two chips what they say when a person actually uses them rather than
 only what they are called. What it reported, against this silicon:
 
@@ -1001,7 +1011,7 @@ not a limit on what it can do.
 ### The microphone and speaker
 
 `probe/` found an ES8311 codec at 0x18. Waveshare's source for this board, at the vendor commit
-`devices/toolchain.json` pins, says what is wired to it: an SMD microphone, a speaker behind an
+`platform/toolchain.json` pins, says what is wired to it: an SMD microphone, a speaker behind an
 amplifier, and these ESP32 pins.
 
 | Signal | GPIO | Source |
@@ -1018,7 +1028,7 @@ That file also defines `DOPIN 10` and `DIPIN 8`, the same two wires named from t
 table above uses the ESP32's end, which is the order `ESP_I2S::setPins` takes and the order their
 `15_ES8311` example passes.
 
-`devices/firmware/esp32/audio/audio.ino` is the check, and on 2026-09-25 it passed on
+`platform/esp32/tools/audio/audio.ino` is the check, and on 2026-09-25 it passed on
 `3a:d3:f0`: the 1 kHz energy rose 93 to 103 dB over the quiet second in all three cycles, and
 speech played back clearly to the person holding the unit.
 [The hardware record](device-hardware.md#audio-check-2026-09-25) has the numbers.
@@ -1029,10 +1039,10 @@ part only a person can judge. It runs three cycles, stops, and shows the result 
 
 ```bash
 V=~/dev/anchor/.cache/device/vendor/waveshare/examples/arduino-v2
-FQBN=$(jq -r .esp32.fqbn devices/toolchain.json)
+FQBN=$(jq -r .esp32.fqbn platform/toolchain.json)
 $ANCHOR_ARDUINO_CLI --config-file .cache/device/arduino/arduino-cli.yaml compile --fqbn "$FQBN" \
   --library "$V/libraries/GFX_Library_for_Arduino" --library "$V/examples/15_ES8311" \
-  devices/firmware/esp32/audio
+  platform/esp32/tools/audio
 ```
 
 On an Apple silicon Mac, add `--build-property runtime.tools.ctags.path=.cache/device/tools/ctags-native/bin`, the
@@ -1145,7 +1155,7 @@ which is what made them contract changes instead of adapter workarounds.
    the frame was dropped when the panel went dark.
 3. **A screen-shaped page.** *Done.* A 368×448 portrait panel is not a strip, and a page whose only
    content is a row of bar segments — or a list of what would otherwise have been eight keys — reads
-   badly on it. The answer is `Panel.pulseDetail()` in `devices/src/panel.ts`, and what shipped is a
+   badly on it. The answer is `Panel.pulseDetail()` in `apps/streamdeck/src/panel.ts`, and what shipped is a
    page *type* rather than a new surface: `build` offers every `screen` slot to it first and falls
    back to the page's own keys whenever it returns null, so a desktop or chains page — a set of
    things to choose between — stays something to choose from and is not forced into an ambient frame.
@@ -1170,7 +1180,7 @@ which is what made them contract changes instead of adapter workarounds.
    at on a mostly-light piece.
 
    And it was answered in front of `scripts/review.ts` rather than in a PR description, which is what
-   this entry asked for. `devices/src/review.ts` carries `pulse-amoled`, `pulse-gallery`,
+   this entry asked for. `apps/streamdeck/src/review.ts` carries `pulse-amoled`, `pulse-gallery`,
    `pulse-tokens` and `pulse-nfts` as rendered cards, alongside `pulse-round` for the panel whose
    corners are not there and a blanked one for the lock case.
 
@@ -1203,7 +1213,7 @@ What changed to serve this screen changed in `panel.ts`, which is where a decisi
 
 ## Firmware
 
-**Flashed, running, and painting.** `devices/firmware/esp32/` holds the real thing: `anchor_pulse.c`
+**Flashed, running, and painting.** `platform/esp32/` holds the real thing: `anchor_pulse.c`
 is the decoder below, in portable C99 with no allocation and no platform calls, and it is compiled
 and run on every `npm test` against frames produced by the real host adapter — so the wire format
 has two implementations that are checked against each other rather than one checked against itself.
@@ -1214,7 +1224,7 @@ board rather than off this desktop.
 This paragraph read "written, and still not flashed" for longer than it was true, and the sentence
 after it said that no board had been flashed and no pixel had been lit. Keeping the correction
 visible rather than quietly deleting it is the point, because the gap it was describing is real and
-turned out to be where the bugs were: six of them are listed in `devices/firmware/esp32/README.md`,
+turned out to be where the bugs were: six of them are listed in `platform/esp32/README.md`,
 none was visible from the host, and every one of them sat between a decoder that passed its
 conformance suite and a device that paints. That README is still the file that keeps measured and
 unmeasured apart. What is *not* proved on this board today is a shorter and more specific list than
@@ -1274,7 +1284,7 @@ the serial device — that is `uucp` on Arch for `/dev/ttyUSB*`, and native-USB 
 `/dev/ttyACM*` where logind grants the seat owner access. Hold BOOT while plugging in if the board
 does not auto-reset into the bootloader. `esptool.py erase_flash` is the way back to first boot if
 provisioning goes wrong and the reset button has not been wired yet. The flow actually used on this
-board is arduino-cli, and it is written out step by step in `devices/firmware/esp32/README.md`,
+board is arduino-cli, and it is written out step by step in `platform/esp32/README.md`,
 including the two build flags that are not cosmetic.
 
 **Running it as a service, and the coin flip that ran 6,601 times.** A pulse display and a Cardputer
@@ -1284,7 +1294,7 @@ identifies a chip family and never a device. `cli.ts` took `listPorts()[0]`, whi
 plugged in is a coin flip, and losing it is not a clean failure: it is a five-second handshake
 timeout against the *other* device's port, an exit, and a restart into the same coin flip. The
 journal had 6,601 restarts in it before anybody read it, which is the shape of a fault that reports
-itself continuously and is therefore never read. `firstPortThatAnswers` in `devices/src/cli.ts` now
+itself continuously and is therefore never read. `firstPortThatAnswers` in `apps/streamdeck/src/cli.ts` now
 tries every candidate and keeps the one that answers as the device asked for, with the probe timeout
 at 2s when there is a list to get through — a pulse display re-announces itself every 500 ms, so two
 seconds of silence is an answer rather than a guess — and a port that turns out not to be ours is
@@ -1312,7 +1322,7 @@ Kept separate on purpose. AGENTS.md: a control that cannot be made to fail is no
   panel push is most of the rest — pushing the whole 368×448 panel on every commit cost 105 ms until
   the decoder started reporting which *rows* had changed, which brought it to 70 ms.
 - The instrument is the protocol's own PONG, which cannot come back before the frame is presented.
-  Details, and the bugs the hardware found, are in `devices/firmware/esp32/README.md`.
+  Details, and the bugs the hardware found, are in `platform/esp32/README.md`.
 - **The two chips on the I2C bus, asked what they say rather than what they are called.** The
   QMI8658 answers WHO_AM_I `0x05`, revision `0x7C`, with its control registers reading back exactly
   as written and a 1.05 g gravity vector at the ±2 g scale factor. The CST820 answers chip `0xB7`,

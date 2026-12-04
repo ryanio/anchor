@@ -22,11 +22,11 @@
  * host vocabulary has no verb beyond paint, theme, backlight and ping.
  */
 
-import { CARDPUTER_FLINT, CardputerDevice, MemoryLink } from "../devices/src/adapters/cardputer.ts";
-import { loadConfig } from "../devices/src/config.ts";
-import { Panel } from "../devices/src/panel.ts";
-import { EMPTY_SNAPSHOT } from "../devices/src/state/desktop.ts";
-import { loadTokens } from "../devices/src/tokens.ts";
+import { CARDPUTER_FLINT, CardputerDevice, MemoryLink } from "../apps/streamdeck/src/adapters/cardputer.ts";
+import { loadConfig } from "../apps/streamdeck/src/config.ts";
+import { Panel } from "../apps/streamdeck/src/panel.ts";
+import { EMPTY_SNAPSHOT } from "../apps/streamdeck/src/state/desktop.ts";
+import { loadTokens } from "../apps/streamdeck/src/tokens.ts";
 
 function flag(name: string): string | undefined {
   const at = process.argv.indexOf(`--${name}`);
