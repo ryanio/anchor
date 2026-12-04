@@ -14,6 +14,16 @@ becomes `## [0.1.0] - YYYY-MM-DD` at the moment the tag is pushed, and not befor
 
 ### Added
 
+`node scripts/device.ts flash <cardputer|esp32>` builds from the pinned toolchain and writes the
+image to an attached unit, and `monitor <target>` shows its serial output. Before writing, `flash`
+refuses a port another process has open, reads the chip with the toolchain's own esptool and refuses
+the wrong board (8 MB Cardputer, 16 MB Waveshare) or an unexpected `--expect-mac`, and checks that the
+unit's partition table and OTA selection match the build. It writes only the app at the build's
+`app0` offset, so saved Wi-Fi survives; `--full` writes a merged image for a new or bricked unit.
+`bootstrap` now installs PlatformIO into its venv and downloads the checksum-pinned Arduino CLI for
+macOS and Linux, so a fresh Mac goes from clone to flashed unit with three commands
+([docs/device-development.md](docs/device-development.md#flash-from-a-mac-in-5-minutes)).
+
 The ESP32 manages its own wallets. Settings has a Wallets screen that adds one by OpenSea username,
 ENS name (when it is attached to an OpenSea profile) or `0x` address typed on the keypad, looked up
 on the unit, and removes one with a tap. The list is kept on the unit and replaces the built-in
@@ -652,6 +662,11 @@ assuming it, so a machine without one shows the command exactly as before.
   gap, and what to delete when each is fixed.
 
 ### Fixed
+
+A PlatformIO venv whose Python was removed by a Homebrew upgrade no longer fails as "Missing
+prerequisite: pio". The device command names the missing interpreter and prints the command that
+recreates the venv, and `bootstrap cardputer` rebuilds it with a Python PlatformIO 6.2.0 is known to
+run on.
 
 The trending list loads again on both handhelds. From 2026-09-26 OpenSea's `/tokens/trending`
 answered without a `Content-Length`, and both firmwares refused any response that did not state its

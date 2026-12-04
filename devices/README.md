@@ -7,6 +7,28 @@ See [the physical device inventory](../docs/device-hardware.md) for the intended
 the observations still needed for each unit. The [independent app roadmap](../docs/device-roadmap.md)
 records the platform boundaries and build order.
 
+## Flash a Cardputer or ESP32 display
+
+The M5Stack Cardputer-ADV and the Waveshare ESP32-S3-Touch-AMOLED-1.8 run their own firmware and
+need nothing from this machine once flashed. From a fresh clone, on macOS or Linux:
+
+```bash
+# macOS, once:  xcode-select --install && brew install node python@3.12
+# Arch/Omarchy: sudo pacman -S --needed base-devel python, and Node 26 (mise reads .node-version)
+npm ci
+node scripts/device.ts bootstrap cardputer   # or esp32; downloads the pinned toolchain once
+node scripts/device.ts flash cardputer       # build, check the attached unit, write the app
+node scripts/device.ts monitor cardputer     # watch it boot; Ctrl+C stops
+```
+
+Run these from the repository root. `flash` reads the chip first and refuses the wrong board, a port
+another program holds open, or a unit laid out for other firmware; it keeps saved Wi-Fi unless you
+pass `--full`. If a unit does not answer, hold G0 (Cardputer) or BOOT (Waveshare) while plugging it
+in and run `flash` again. [`docs/device-development.md`](../docs/device-development.md#flash-from-a-mac-in-5-minutes)
+has the details and recovery steps.
+
+The rest of this file is about the Stream Deck workspace.
+
 **Opt-in.** Nothing here is installed unless you own a device. This workspace keeps its own
 `package.json` and its only runtime dependency lives here, so `npm ci` at the repo root does not
 pull a USB HID binding onto a machine with nothing plugged in.
@@ -19,6 +41,8 @@ and the point of this workspace is that its npm side stays a single USB HID bind
 
 ```bash
 omarchy pkg add imagemagick librsvg     # or: sudo pacman -S imagemagick librsvg
+brew install imagemagick librsvg        # macOS
+sudo apt-get install imagemagick librsvg2-bin   # Ubuntu
 ```
 
 Both, not either. `resolveBinary` looks for `magick` (ImageMagick 7) or `convert` (6), but
