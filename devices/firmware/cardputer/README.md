@@ -19,6 +19,9 @@ devices/firmware/cardputer/
 ├── platformio.ini      the two Anchor builds, and the guard below
 ├── app/src/anchor.cpp  the view and its local navigation
 ├── app/src/standalone.*  the on-device OpenSea reader
+├── app/src/floor_guess.cpp  higher or lower on the trending list, rules in floor_rules.h
+├── app/src/reflex.cpp  the template game to copy
+├── app/host/           host C++ checks, run by devices/src/firmware-host.test.ts
 ├── app/src/cable.*     the optional host link over USB C
 ├── app/src/art.h       generated, the menu icon flint's atlas no longer carries
 ├── app/sim/cable_sim.cpp   the same link in the simulator, replaying a real capture
@@ -58,10 +61,72 @@ These commands compile and simulate. They do not flash hardware. See
 [`docs/device-development.md`](../../../docs/device-development.md) for the shared workflow and cache
 locations.
 
-The Anchor profile includes Anchor, Maze, Calm, and the network Setup view. Anchor reads public
-OpenSea data directly when a read-only API key is present in the local secrets header. Without one,
-the reader compiles to an explicit disabled state. Secrets remain local and are never passed on the
-command line or committed.
+The Anchor profile includes Anchor, Floor Guess, Maze, Calm, Reflex, and the network Setup view.
+Anchor reads public OpenSea data directly when a read-only API key is present in the local secrets
+header. Without one, the reader compiles to an explicit disabled state. Secrets remain local and are
+never passed on the command line or committed.
+
+Floor Guess is higher or lower on the trending tokens Anchor fetches: one card shows its 24h volume
+or 24h move, and you call whether the next card's is higher or lower. It runs Anchor's own fetch
+(`standalone.cpp`, the same worker and endpoint), and deals from a saved deck dated 2026-09-23 when
+there is no key, no Wi-Fi, or no list yet. The screen says which deck it is. Reflex is the small
+template game in the section after next.
+
+## A view must be named in `FLINT_PROFILE_VIEWS` or it never appears
+
+Every `.cpp` in `app/src/` is compiled, and every view registers itself with `VIEW_REGISTER`. That
+is not enough to put it on the unit. flint only lets a view into the menu when its `.name` is in the
+profile list in `platformio.ini`:
+
+```ini
+-DFLINT_PROFILE_VIEWS='"Anchor,Floor Guess,Maze,Calm,Reflex,Setup"'
+```
+
+A view missing from that list builds cleanly, links into the image, and is never shown. Nothing
+warns you. The name must match `.name` exactly, spaces included. The simulator's startup line
+`view: N views registered` is the quickest check that the count went up.
+
+## Make your first Cardputer app in 10 minutes
+
+[`app/src/reflex.cpp`](app/src/reflex.cpp) is a whole game in about a hundred lines, most of them
+comments: wait for green, press a key, see your time. Copy it.
+
+1. Copy and rename the file. From this directory:
+
+   ```bash
+   cp app/src/reflex.cpp app/src/mygame.cpp
+   ```
+
+2. In `mygame.cpp`, rename `kReflex` (both places, including the `VIEW_REGISTER` line) and change
+   `.name`, `.source`, and `.order`. Two views with the same `.name` would fight over one menu card.
+3. Add your `.name` to `FLINT_PROFILE_VIEWS` in `platformio.ini` (the section above says why).
+4. Look at it without a unit, from the repository root:
+
+   ```bash
+   node scripts/device.ts sim cardputer
+   .cache/device/build/platformio/sim-anchor/program --shot /tmp/mygame --keys "5zz" --quit-after 4000
+   ```
+
+   The menu card's digit is its position, so `5` opens the fifth view. `--shot` writes a PPM frame
+   before each scripted key, 420 ms apart. Without `--shot`, and with a display, the program opens a
+   window you can type into.
+5. Build the firmware: `node scripts/device.ts build cardputer`.
+6. Flash it. Plug the Cardputer in over USB C and find its port (`ls /dev/cu.usbmodem*` on a Mac),
+   then from this directory:
+
+   ```bash
+   pio run -e cardputer-adv-anchor -t upload --upload-port /dev/cu.usbmodemXXXX
+   ```
+
+   Use the PlatformIO the bootstrap installed (`.cache/device/platformio/venv/bin/pio` at the
+   repository root) if `pio` is not on your path. A `node scripts/device.ts flash cardputer` command
+   is being added and may exist by the time you read this: run `node scripts/device.ts` with no
+   arguments to see.
+
+The view contract (the five hooks, the status bar, keys, colours, storage) is in
+[`flint/docs/APPS.md`](flint/docs/APPS.md). Two traps the template already avoids: a line with a
+`[key]` keycap in it only lands where you asked with a `top_` text datum, and `fonts::Font4` draws
+`$` as a pound sign.
 
 ## Looking at it without hardware
 
