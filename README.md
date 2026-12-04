@@ -79,7 +79,7 @@ These are not negotiable, and they shape the architecture:
 | `theme/` | The design system: `tokens.css` and `components.css`. Gallery and palette extraction are planned |
 | `themes/` | Omarchy themes authored for this project |
 | `site/` | The project site and build diary |
-| `scripts/` | Repo tooling: version and contrast checks, review capture, device builds |
+| `scripts/` | Repo tooling: version and contrast checks, review capture, device builds and flashing |
 | `packaging/` | Arch packaging, targeting the `[omarchy]` repo |
 | `docs/` | Security model, autonomy and spend controls, NFTs vs tokens, chains, upstream workarounds, roadmap |
 | `.node-version` | The Node version, for local `mise` and CI alike. Single source of truth |

@@ -28,6 +28,22 @@ The ESP32 is smoother: the battery chip and Explore no longer redraw when nothin
 waits for a scroll to finish coasting before refreshing, the LVGL pool gains 128 KiB from PSRAM, and
 touch tries a single burst read per sample and reports a lift where the finger actually left.
 
+Two games on the Cardputer. Floor Guess is higher or lower on the tokens trending on OpenSea, using
+Anchor's own fetch, with a streak, a best kept on the unit, and a two-note sound for right and wrong.
+With no key or no Wi-Fi it deals from a saved deck dated 2026-09-23 and says so on screen. Reflex is a
+reaction-time game written as a template, and the Cardputer README has a "first app in 10 minutes"
+guide built around copying it.
+
+`node scripts/device.ts flash <cardputer|esp32>` builds from the pinned toolchain and writes the
+image to an attached unit, and `monitor <target>` shows its serial output. Before writing, `flash`
+refuses a port another process has open, reads the chip with the toolchain's own esptool and refuses
+the wrong board (8 MB Cardputer, 16 MB Waveshare) or an unexpected `--expect-mac`, and checks that the
+unit's partition table and OTA selection match the build. It writes only the app at the build's
+`app0` offset, so saved Wi-Fi survives; `--full` writes a merged image for a new or bricked unit.
+`bootstrap` now installs PlatformIO into its venv and downloads the checksum-pinned Arduino CLI for
+macOS and Linux, so a fresh Mac goes from clone to flashed unit with three commands
+([docs/device-development.md](docs/device-development.md#flash-from-a-mac-in-5-minutes)).
+
 The ESP32 manages its own wallets. Settings has a Wallets screen that adds one by OpenSea username,
 ENS name (when it is attached to an OpenSea profile) or `0x` address typed on the keypad, looked up
 on the unit, and removes one with a tap. The list is kept on the unit and replaces the built-in
@@ -666,6 +682,24 @@ assuming it, so a machine without one shows the command exactly as before.
   gap, and what to delete when each is fixed.
 
 ### Fixed
+
+The Cardputer no longer reboots when a token is closed before its holders arrive, or when a response
+stalls for more than five seconds. The response reader waited for bytes in Arduino's
+`Stream::timedRead`, which spins for its whole 8 s timeout without yielding, and the task watchdog
+resets the unit after 5 s. The reader now stops at once on a cancelled request and yields while it
+waits. A host test covers the new loop; the reboot itself was diagnosed from the code and sdkconfig,
+not reproduced on a unit.
+
+Opening Anchor on a Cardputer no longer waits 4 s on "waiting for host" and then a 3 s intro. With no
+desktop linked since boot it goes straight to trending, the intro shows once per boot for 2 s and any
+key skips it, and the list no longer flashes every 2 s while no host is linked. Arrow keys on the
+list repaint only the rows the cursor crossed (57 of the body's 123 pixel rows, by layout; frame time
+on a unit is not measured). Anchor's screen now wears Anchor's brand colours instead of flint's coral.
+
+A PlatformIO venv whose Python was removed by a Homebrew upgrade no longer fails as "Missing
+prerequisite: pio". The device command names the missing interpreter and prints the command that
+recreates the venv, and `bootstrap cardputer` rebuilds it with a Python PlatformIO 6.2.0 is known to
+run on.
 
 The trending list loads again on both handhelds. From 2026-09-26 OpenSea's `/tokens/trending`
 answered without a `Content-Length`, and both firmwares refused any response that did not state its

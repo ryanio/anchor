@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "../../../common/trending_rows.h"
+#include "bounded_read.h"
 
 #include "net.h"
 
@@ -267,6 +268,13 @@ bool requestWanted(anchor_request::Gate::Ticket ticket)
 // A Stream view that refuses a body after its absolute budget or as soon as the loop task cancels
 // interest. It never closes the socket: TLS and HTTP objects are worker-owned and unwind on the same
 // worker that created them.
+//
+// `readBytes` is overridden because it is the one method ArduinoJson calls (ArduinoStreamReader.hpp
+// reads even a single character through it), and the inherited one waits in Stream::timedRead, a
+// loop that never yields. A cancelled request made `read()` answer -1 at once and that loop spun on
+// it for the whole 8 s READ_TIMEOUT_MS, which the 5 s task watchdog on core 0 turned into a reboot.
+// Closing a token before its holders arrived was enough. bounded_read.h has the replacement loop and
+// app/host/bounded_read.cpp tests it.
 class BoundedBodyStream : public Stream {
 public:
 	BoundedBodyStream(Stream &source, anchor_request::Gate::Ticket ticket)
@@ -294,6 +302,14 @@ public:
 			bytesRead++;
 		}
 		return byte;
+	}
+	using Stream::readBytes;
+	size_t readBytes(char *buffer, size_t length) override
+	{
+		return anchor_body::readBounded(
+		    buffer, length, READ_TIMEOUT_MS, [this] { return allowed(); },
+		    [this] { return read(); }, [] { return (uint32_t)millis(); },
+		    [] { vTaskDelay(1); });
 	}
 	int peek() override { return allowed() ? source.peek() : -1; }
 	void flush() override { source.flush(); }

@@ -64,23 +64,20 @@ constexpr uint32_t LINK_TIMEOUT_MS = 15000;
 constexpr uint32_t HELLO_MS = 2000;
 constexpr uint32_t POWER_MS = 5000;
 
-// How long to keep saying "waiting for host" before this unit draws its own screen.
+// How long to keep saying "waiting for host" before this unit draws its own screen, and only on a
+// unit that a host has actually spoken to since it booted.
 //
-// Two numbers, because the two cases are not the same question. A link that *was* up and dropped is
-// probably coming back — a desktop restarting the adapter, a cable knocked at a desk — and changing
-// the screen out from under somebody for four seconds of that is a change nobody asked for. A unit
-// that has never heard a host since this view opened is a unit somebody picked up off a table, and
-// making them wait ten seconds to find out what it is was the old behaviour's real cost: the cable
-// is for flashing (AGENTS.md), so the case with no host in it is the ordinary one now and it should
-// not be the one that waits longest.
-//
-// Four seconds rather than none, because the device announces itself every two (HELLO_MS) and a
-// host answers the next one; anything shorter would flash the browse screen up on a unit that is
-// about to link after all.
+// A unit no host has spoken to this boot browses at once. The cable is for flashing (AGENTS.md), so
+// that is the ordinary case, and it used to cost four seconds of "waiting for host" every time
+// somebody opened Anchor, then the intro on top. The host link is legacy; it still works when a
+// desktop answers the one hello `enter` sends, and these two numbers are its grace periods after
+// that: a link that was up and dropped is probably coming back (a desktop restarting the adapter, a
+// cable knocked at a desk), and a reopened view on a unit that had a host gets a moment to hear it.
 constexpr uint32_t STANDALONE_GRACE_MS = 10000;
 constexpr uint32_t STANDALONE_COLD_MS = 4000;
-// How long the identity screen holds before the first trending tiles show.
-constexpr uint32_t STANDALONE_INTRO_MS = 3000;
+// How long the identity screen holds before the trending list shows. Any key skips it, and it shows
+// once per boot: somebody reopening Anchor from the menu has already read it.
+constexpr uint32_t STANDALONE_INTRO_MS = 2000;
 
 // Tilt to page was here and is deliberately gone.
 //
@@ -145,6 +142,15 @@ const char *const TOKEN_NAMES[TOKEN_COUNT] = {"ground",   "raised",    "sunken",
 // the firmware it is running inside.
 uint16_t palette[TOKEN_COUNT] = {ui::BG,    ui::PANEL, ui::BG,  ui::FG,   ui::DIM, ui::FG,
                                  ui::CORAL, ui::GOOD,  ui::BAD, ui::WARN, ui::RULE};
+
+// The same table, read again from whatever flint's chrome is wearing now. The initializer above runs
+// before main, when that is flint's coral, and `appBegin` moves the chrome to Anchor's brand after.
+void syncPaletteToChrome()
+{
+	const uint16_t now[TOKEN_COUNT] = {ui::BG,    ui::PANEL, ui::BG,  ui::FG,   ui::DIM, ui::FG,
+	                                   ui::CORAL, ui::GOOD,  ui::BAD, ui::WARN, ui::RULE};
+	memcpy(palette, now, sizeof(palette));
+}
 
 struct Seg {
 	// Forty rather than the twenty-six a wire segment needs, because the browse strip draws a whole
@@ -248,6 +254,14 @@ bool linked = false;
 // Whether a host has ever spoken since this view opened, which is what separates "the link dropped"
 // from "there is no desktop here at all". See STANDALONE_GRACE_MS.
 bool everLinked = false;
+// Whether a host has spoken since the unit booted. Not reset by `enter`: a unit that has never had
+// a desktop on the other end of its cable has nothing to wait for, so it browses at once.
+bool hostThisBoot = false;
+// Whether the colours below came from a host's theme. Until one does, `enter` takes them from the
+// palette flint's chrome is wearing, which is Anchor's own brand once `appBegin` has run.
+bool hostTheme = false;
+// What `browsing()` said last tick, so the change between standby and browse repaints once.
+bool wasBrowsing = false;
 bool protocolOk = true;
 uint32_t lastHost = 0;
 uint32_t lastHello = 0;
@@ -274,11 +288,10 @@ const char *lastActivityReason = nullptr;
 // tick. Minute resolution keeps it to at most one repaint a minute.
 char lastAgeLabel[16] = "";
 
-// Three seconds naming what this is before the tiles start, for whoever just
-// picked the unit up off a table and has never seen Anchor before. Zero means
-// "not decided yet"; tick() sets it the moment standalone data is first ready
-// and clears it (with standaloneIntroShown) the next time the cable drops, so
-// somebody who walks up later gets the same three seconds too.
+// Two seconds naming what this is before the list starts, for whoever just picked the unit up off a
+// table and has never seen Anchor before. Any key ends it. Zero means "not showing"; tick() sets it
+// the first time this boot that the unit browses on its own, and clears standaloneIntroShown the
+// next time a cable drops, so somebody who walks up later sees it too.
 uint32_t standaloneIntroUntil = 0;
 bool standaloneIntroShown = false;
 
@@ -486,61 +499,38 @@ int readingRoom(const char *value, int width)
 	return (measured < budget ? measured : budget) + 6;
 }
 
-// Rows on a screen: the surface a page becomes on a device with one screen instead of eight keys,
-// and the one this panel exists to draw at the offsite: a list of trending tokens somebody scrolls
-// with the arrow keys while the host holds the cursor.
-//
-// Selection is the host's (it is the only end that knows how many rows survived a filter) and the
-// window is this end's, because only this end knows how many rows its rect has room for. Which is
-// why this takes a mutable slot: `top` is remembered between frames, exactly as flint's own list
-// remembers `pickTop` in src/views/setup.cpp, so a cursor walking down the list scrolls it by one
-// row at the bottom edge rather than recentring under the reader's eyes every repaint.
-void drawList(Slot &s)
+// Font0 is six pixels a character, and the four left over are the gap between an icon and the
+// label beside it. At eight they touched.
+constexpr int LIST_PAD = 4;
+// The cursor lives in a gutter of its own, always reserved, so the labels sit on one left edge
+// whether or not the row they are on is the selected one. A list whose text stepped sideways
+// under the cursor would read as the list moving rather than the cursor.
+constexpr int LIST_CURSOR_W = 3;
+constexpr int LIST_ICON_W = 10;
+// The strip is Font0 rather than a row of its own: a whole 15 pixel row spent on "4 of 23" is a
+// row of the actual list, and on a panel with six of them that is a sixth of the screen.
+// 12 rather than 9 since the strip also carries an "[ok] opens" keycap, whose border needs 11 rows;
+// on this panel's list slot six rows still fit above it.
+constexpr int LIST_STRIP_H = 12;
+
+// How many rows fit, and whether a strip at the bottom has to say where in the list they are. Also
+// moves the window, which is why it takes the slot mutably.
+struct ListLayout {
+	int visible;
+	bool windowed;
+};
+
+ListLayout layoutList(Slot &s)
 {
-	M5GFX &g = ui::gfx();
-	// Nothing this function draws may leave the rect the host gave it, and unlike a tile it cannot
-	// promise that by arithmetic: a row is 15 pixels whatever the slot is, so a slot ten rows tall
-	// holds six of them and a slot ten pixels tall holds most of one. The panel asks the driver to
-	// hold the line instead. Every return below clears it, because it is global state on the
-	// display and a slot that left it set would trim whatever painted next.
-	g.setClipRect(s.x, s.y, s.w, s.h);
-	g.fillRect(s.x, s.y, s.w, s.h, palette[GROUND]);
-
-	constexpr int PAD = 4;
-	// The cursor lives in a gutter of its own, always reserved, so the labels sit on one left edge
-	// whether or not the row they are on is the selected one. A list whose text stepped sideways
-	// under the cursor would read as the list moving rather than the cursor.
-	constexpr int CURSOR_W = 3;
-	// Font0 is six pixels a character, and the four left over are the gap between an icon and the
-	// label beside it. At eight they touched.
-	constexpr int ICON_W = 10;
 	const int rowH = ui::LINE_H;
-	const int right = s.x + s.w - PAD;
-
-	if (s.rowCount == 0) {
-		// An empty list says why it is empty. When the host did not say, this says that much rather
-		// than leaving a rectangle somebody has to guess the meaning of: a blank panel and a panel
-		// with nothing to put on it are different states and look identical.
-		g.setFont(&fonts::Font2);
-		ui::clip(s.caption[0] != '\0' ? s.caption : "nothing to show", s.x + s.w / 2, s.y + s.h / 2,
-		         s.w - PAD * 2, palette[INK_DIM], palette[GROUND], textdatum_t::middle_center);
-		g.clearClipRect();
-		return;
+	ListLayout l;
+	l.visible = (s.h - 1) / rowH;
+	l.windowed = s.total > l.visible;
+	if (l.windowed) {
+		l.visible = (s.h - 1 - LIST_STRIP_H) / rowH;
 	}
-
-	// How many rows fit, and whether a strip at the bottom has to say where in the list they are.
-	// The strip is Font0 rather than a row of its own: a whole 15 pixel row spent on "4 of 23" is a
-	// row of the actual list, and on a panel with six of them that is a sixth of the screen.
-	// 12 rather than 9 since the strip also carries an "[ok] opens" keycap, whose border needs 11 rows;
-	// on this panel's list slot six rows still fit above it.
-	constexpr int STRIP_H = 12;
-	int visible = (s.h - 1) / rowH;
-	const bool windowed = s.total > visible;
-	if (windowed) {
-		visible = (s.h - 1 - STRIP_H) / rowH;
-	}
-	if (visible < 1) {
-		visible = 1;
+	if (l.visible < 1) {
+		l.visible = 1;
 	}
 
 	// setup.cpp's three lines: move the window only as far as it takes to keep the cursor inside
@@ -549,20 +539,46 @@ void drawList(Slot &s)
 	if (s.selected >= 0) {
 		if (s.selected < s.top) {
 			s.top = s.selected;
-		} else if (s.selected >= s.top + visible) {
-			s.top = (int16_t)(s.selected - visible + 1);
+		} else if (s.selected >= s.top + l.visible) {
+			s.top = (int16_t)(s.selected - l.visible + 1);
 		}
 	}
-	const int last = s.rowCount - visible;
+	const int last = s.rowCount - l.visible;
 	if (s.top > last) {
 		s.top = (int16_t)(last < 0 ? 0 : last);
 	}
 	if (s.top < 0) {
 		s.top = 0;
 	}
+	return l;
+}
 
-	// The selected row's band is painted before any text so that the row below it cannot erase the
-	// tail of a descender when it clears its own ground: only one row here has a ground of its own.
+// Rows `from` to `to` of the list, both indices into `s.rows` inside the window, painted exactly as
+// a full paint paints them.
+//
+// A full paint is this over every visible row; an arrow press is this over the rows around where the
+// cursor was and where it is. Both go through here so they cannot drift apart, and the order is the
+// full paint's order inside a clip rectangle around the band being painted: the ground, then the
+// cursor's band, then each row's text, including the rows either side of the band, clipped. The
+// same operations in the same order onto the same pixels leave what a full paint would have left.
+//
+// Font2's cell is 16 pixels and a row is 15, so a row's text cell starts one pixel up, on the last
+// line of the row above, and fills it with its own ground. A row whose ground changes (the one the
+// cursor left, the one it reached) therefore changes a line of the row above it, and a partial
+// paint has to start a row higher than the cursor's rows. drawCursorMove does; the sim frames in
+// the PR compare that against full paints of the same states.
+//
+// The selected row's band is painted before any text so that the row below it cannot erase the
+// tail of a descender when it clears its own ground: only one row here has a ground of its own.
+void paintListRows(const Slot &s, int visible, int from, int to)
+{
+	M5GFX &g = ui::gfx();
+	const int rowH = ui::LINE_H;
+	const int bandY = s.y + (from - s.top) * rowH;
+	const int bandH = (to - from + 1) * rowH;
+	g.setClipRect(s.x, bandY, s.w, bandH);
+	g.fillRect(s.x, bandY, s.w, bandH, palette[GROUND]);
+
 	const int cursorRow = s.selected - s.top;
 	if (cursorRow >= 0 && cursorRow < visible) {
 		const int y = s.y + cursorRow * rowH;
@@ -570,30 +586,30 @@ void drawList(Slot &s)
 		// A bar in the gutter rather than a tone over the row, for drawTile's reason: a row that
 		// announced focus by changing colour would be indistinguishable from a row whose reading
 		// had gone negative.
-		g.fillRect(s.x + 1, y + 1, CURSOR_W, rowH - 2, palette[ACCENT]);
+		g.fillRect(s.x + 1, y + 1, LIST_CURSOR_W, rowH - 2, palette[ACCENT]);
 	}
 
-	const int labelX = s.x + PAD + CURSOR_W + (s.iconGutter ? ICON_W : 0);
-	for (int i = 0; i < visible; i++) {
-		const int index = s.top + i;
+	const int right = s.x + s.w - LIST_PAD;
+	const int labelX = s.x + LIST_PAD + LIST_CURSOR_W + (s.iconGutter ? LIST_ICON_W : 0);
+	const int first = from - 1 > s.top ? from - 1 : s.top;
+	for (int index = first; index <= to + 1 && index < s.top + visible; index++) {
 		if (index >= s.rowCount) {
 			break;
 		}
 		const Row &r = s.rows[index];
 		const bool on = index == s.selected;
 		const uint16_t ground = on ? palette[RAISED] : palette[GROUND];
-		const int middle = s.y + i * rowH + rowH / 2;
-
+		const int middle = s.y + (index - s.top) * rowH + rowH / 2;
 		const uint16_t ink = on ? palette[INK_STRONG] : palette[INK];
 
 		if (s.iconGutter && r.icon[0] != '\0') {
 			g.setFont(&fonts::Font0);
-			ui::clip(r.icon, s.x + PAD + CURSOR_W + 1, middle, ICON_W,
+			ui::clip(r.icon, s.x + LIST_PAD + LIST_CURSOR_W + 1, middle, LIST_ICON_W,
 			         r.hasTone ? r.tone : palette[ACCENT], ground, textdatum_t::middle_left);
 		}
 
 		g.setFont(&fonts::Font2);
-		const int room = readingRoom(r.value, s.w - PAD * 2);
+		const int room = readingRoom(r.value, s.w - LIST_PAD * 2);
 		ui::clip(r.label, labelX, middle, right - labelX - room, ink, ground,
 		         textdatum_t::middle_left);
 		if (room > 0) {
@@ -601,26 +617,77 @@ void drawList(Slot &s)
 			         textdatum_t::middle_right);
 		}
 	}
+	g.clearClipRect();
+}
 
-	if (windowed) {
-		// Counted against what the host sent rather than against what this table kept, which is the
-		// whole point of tracking `first`: a strip reading "4 of 12" on a list of 23 is a plausible
-		// number that is not the number it claims to be.
-		char strip[32];
-		const int at = s.selected >= 0 ? s.first + s.selected + 1 : s.first + s.top + 1;
-		snprintf(strip, sizeof(strip), "%d of %d", at, (int)s.total);
-		const int y = s.y + s.h - STRIP_H;
-		g.fillRect(s.x, y, s.w, STRIP_H, palette[GROUND]);
-		g.drawFastHLine(s.x, y, s.w, palette[LINE]);
-		g.setFont(&fonts::Font0);
-		ui::clip(strip, right, y + 3, s.w / 2, palette[INK_DIM], palette[GROUND],
-		         textdatum_t::top_right);
-		if (s.selected >= 0) {
-			ui::clip("[ok] opens", s.x + 3, y + 3, s.w / 2, palette[INK_DIM], palette[GROUND],
-			         textdatum_t::top_left);
-		}
+// The strip under a windowed list: "[ok] opens", and where in the list the cursor is.
+//
+// Counted against what the host sent rather than against what this table kept, which is the whole
+// point of tracking `first`: a strip reading "4 of 12" on a list of 23 is a plausible number that is
+// not the number it claims to be.
+void paintListStrip(const Slot &s)
+{
+	M5GFX &g = ui::gfx();
+	g.setClipRect(s.x, s.y, s.w, s.h);
+	const int right = s.x + s.w - LIST_PAD;
+	char strip[32];
+	const int at = s.selected >= 0 ? s.first + s.selected + 1 : s.first + s.top + 1;
+	snprintf(strip, sizeof(strip), "%d of %d", at, (int)s.total);
+	const int y = s.y + s.h - LIST_STRIP_H;
+	g.fillRect(s.x, y, s.w, LIST_STRIP_H, palette[GROUND]);
+	g.drawFastHLine(s.x, y, s.w, palette[LINE]);
+	g.setFont(&fonts::Font0);
+	ui::clip(strip, right, y + 3, s.w / 2, palette[INK_DIM], palette[GROUND],
+	         textdatum_t::top_right);
+	if (s.selected >= 0) {
+		ui::clip("[ok] opens", s.x + 3, y + 3, s.w / 2, palette[INK_DIM], palette[GROUND],
+		         textdatum_t::top_left);
 	}
 	g.clearClipRect();
+}
+
+// Rows on a screen: the surface a page becomes on a device with one screen instead of eight keys,
+// and the one this panel exists to draw at the offsite: a list of trending tokens somebody scrolls
+// with the arrow keys.
+//
+// Selection belongs to whoever built the rows and the window is this end's, because only this end
+// knows how many rows its rect has room for. Which is why this takes a mutable slot: `top` is
+// remembered between frames, exactly as flint's own list remembers `pickTop` in
+// src/views/setup.cpp, so a cursor walking down the list scrolls it by one row at the bottom edge
+// rather than recentring under the reader's eyes every repaint.
+void drawList(Slot &s)
+{
+	M5GFX &g = ui::gfx();
+	// Nothing this function draws may leave the rect it was given, and unlike a tile it cannot
+	// promise that by arithmetic: a row is 15 pixels whatever the slot is, so a slot ten rows tall
+	// holds six of them and a slot ten pixels tall holds most of one. The panel asks the driver to
+	// hold the line instead, here and in both painters above. Each clears it, because it is global
+	// state on the display and a slot that left it set would trim whatever painted next.
+	g.setClipRect(s.x, s.y, s.w, s.h);
+	g.fillRect(s.x, s.y, s.w, s.h, palette[GROUND]);
+
+	if (s.rowCount == 0) {
+		// An empty list says why it is empty. When the host did not say, this says that much rather
+		// than leaving a rectangle somebody has to guess the meaning of: a blank panel and a panel
+		// with nothing to put on it are different states and look identical.
+		g.setFont(&fonts::Font2);
+		ui::clip(s.caption[0] != '\0' ? s.caption : "nothing to show", s.x + s.w / 2,
+		         s.y + s.h / 2, s.w - LIST_PAD * 2, palette[INK_DIM], palette[GROUND],
+		         textdatum_t::middle_center);
+		g.clearClipRect();
+		return;
+	}
+	g.clearClipRect();
+
+	const ListLayout l = layoutList(s);
+	int last = s.top + l.visible - 1;
+	if (last > s.rowCount - 1) {
+		last = s.rowCount - 1;
+	}
+	paintListRows(s, l.visible, s.top, last);
+	if (l.windowed) {
+		paintListStrip(s);
+	}
 }
 
 // One thing, in full: a title, labelled lines under it, and a footer the contract says is never
@@ -774,8 +841,10 @@ void drawStandaloneIntro()
 	g.setFont(&fonts::Font0);
 	ui::clip("trending tokens, live from OpenSea", ui::W / 2, 76, ui::W - 12, palette[INK_DIM],
 	         palette[GROUND], textdatum_t::top_center);
-	ui::clip("hack it: github.com/ryanio/anchor", ui::W / 2, 90, ui::W - 12, palette[LINE],
+	ui::clip("hack it: github.com/ryanio/anchor", ui::W / 2, 90, ui::W - 12, palette[INK_DIM],
 	         palette[GROUND], textdatum_t::top_center);
+	ui::clip("any key starts", ui::W / 2, 106, ui::W - 12, palette[LINE], palette[GROUND],
+	         textdatum_t::top_center);
 }
 
 // ------------------------------------------------------------------- browse
@@ -1178,6 +1247,81 @@ void refreshBrowseToken()
 	}
 }
 
+// What the trending list on the glass was painted from, so an arrow press can repaint only the rows
+// the cursor crossed. Every input to the strip and the rows is here: if any of them has changed since,
+// the cheap paint would leave part of the old screen up, so it refuses and the full paint runs.
+struct ListFrame {
+	bool valid;
+	size_t count;
+	standalone::Status status;
+	const char *reason;
+	bool dated;
+	uint32_t fetchedAt;
+	char age[16];
+};
+ListFrame listFrame = {};
+
+// Where the cursor was before the arrow presses since the last paint, or -1 when nothing but the
+// cursor asked for this paint. Set by browseKey, consumed by draw().
+int cursorMovedFrom = -1;
+
+void rememberListFrame(const standalone::State &st)
+{
+	listFrame.valid = true;
+	listFrame.count = standalone::tokenCount;
+	listFrame.status = st.status;
+	listFrame.reason = st.reason;
+	listFrame.dated = standalone::listFetchedAt(listFrame.fetchedAt);
+	currentAgeLabel(listFrame.age, sizeof(listFrame.age));
+}
+
+// The arrow keys on the trending list, which is most of what anybody does with this unit.
+//
+// A full paint clears and redraws the strip, six rows and the position line: all 123 pixel rows of
+// the body, plus flint's status bar after it. Moving the cursor one row changes two list rows, a
+// line of the row above them and the "3 of 8" line, so this repaints three rows and the position
+// line, 57 pixel rows, under half the body. That is arithmetic about area, not a measured frame
+// time: nothing here has timed the SPI transfer on a unit. It falls back to the full paint whenever
+// the window has to scroll, the data or its age changed, or the last thing painted was not this
+// list.
+bool drawCursorMove(int from)
+{
+	if (!listFrame.valid || browseOpen) {
+		return false;
+	}
+	const standalone::State st = standalone::state();
+	uint32_t at = 0;
+	const bool dated = standalone::listFetchedAt(at);
+	char age[sizeof(listFrame.age)];
+	currentAgeLabel(age, sizeof(age));
+	if (standalone::tokenCount != listFrame.count || st.status != listFrame.status ||
+	    st.reason != listFrame.reason || dated != listFrame.dated ||
+	    (dated && at != listFrame.fetchedAt) || strcmp(age, listFrame.age) != 0) {
+		return false;
+	}
+	Slot &s = browseBody;
+	if (s.kind != KIND_LIST || from < 0 || from >= s.rowCount || browseSel >= s.rowCount) {
+		return false;
+	}
+	const int16_t top = s.top;
+	s.selected = (int16_t)browseSel;
+	const ListLayout l = layoutList(s);
+	if (s.top != top) {
+		return false;  // the window scrolled, so every row moved
+	}
+	// A row above the cursor's rows too: see paintListRows for the pixel that row shares.
+	int lo = (from < browseSel ? from : browseSel) - 1;
+	if (lo < s.top) {
+		lo = s.top;
+	}
+	const int hi = from < browseSel ? browseSel : from;
+	paintListRows(s, l.visible, lo, hi);
+	if (l.windowed) {
+		paintListStrip(s);
+	}
+	return true;
+}
+
 void drawBrowse()
 {
 	const standalone::State st = standalone::state();
@@ -1205,6 +1349,7 @@ void drawBrowse()
 		// whether the body found anything to say for itself.
 		drawBrowseStrip(st, s.rowCount > 0);
 		drawList(s);
+		rememberListFrame(st);
 		return;
 	}
 
@@ -1230,12 +1375,23 @@ void drawBrowse()
 	drawList(s);
 }
 
-// True when this unit is drawing its own screen rather than a desktop's. Past the grace period with
-// no host, which is the only thing the cable is still consulted about.
+// True when this unit is drawing its own screen rather than a desktop's: always, unless a host has
+// spoken since boot, and then once the link has been quiet past its grace period.
 bool browsing()
 {
+	if (linked) {
+		return false;
+	}
+	if (!hostThisBoot) {
+		return true;
+	}
 	const uint32_t grace = everLinked ? STANDALONE_GRACE_MS : STANDALONE_COLD_MS;
-	return !linked && (millis() - unlinkedSince > grace);
+	return millis() - unlinkedSince > grace;
+}
+
+bool introShowing()
+{
+	return standaloneIntroUntil != 0 && millis() < standaloneIntroUntil;
 }
 
 // The link has gone: cable out, host asleep, the desktop tool stopped. What is
@@ -1286,6 +1442,29 @@ bool hadContent = false;
 
 void draw()
 {
+	// Taken here whatever this paint turns out to be, so a cursor move overtaken by any other reason
+	// to paint is painted in full.
+	const int movedFrom = cursorMovedFrom;
+	cursorMovedFrom = -1;
+
+	if (browsing()) {
+		// Not gated on there being data. The browse screen explains itself: no key, no network,
+		// joining, fetching, failed, each with its own sentence, and a unit with nothing to show has
+		// more need of that screen than a unit with eight tokens on it. Checked before the host's
+		// slots, because a link that dropped past its grace leaves them behind and they are not
+		// what this unit is showing any more.
+		hadContent = false;
+		if (introShowing()) {
+			listFrame.valid = false;
+			drawStandaloneIntro();
+		} else if (movedFrom < 0 || !drawCursorMove(movedFrom)) {
+			listFrame.valid = false;
+			drawBrowse();
+		}
+		return;
+	}
+	listFrame.valid = false;
+
 	bool any = false;
 	for (const Slot &s : slots) {
 		if (s.used) {
@@ -1295,19 +1474,6 @@ void draw()
 	}
 	if (!any) {
 		hadContent = false;
-		if (browsing()) {
-			// No longer gated on there being data. The browse screen explains itself now — no key,
-			// no network, joining, fetching, failed, each with its own sentence — and a unit with
-			// nothing to show has more need of that screen than a unit with eight tokens on it.
-			// Gating on `hasData()` is what used to leave the standby screen up saying "waiting for
-			// host" on a unit that was never going to get one.
-			if (standaloneIntroUntil != 0 && millis() < standaloneIntroUntil) {
-				drawStandaloneIntro();
-			} else {
-				drawBrowse();
-			}
-			return;
-		}
 		drawStandby(linked ? "host connected, no frame yet" : "waiting for host");
 		return;
 	}
@@ -1407,6 +1573,7 @@ void applyTheme(JsonObjectConst message)
 	if (tokens.isNull()) {
 		return;
 	}
+	hostTheme = true;
 	for (uint8_t i = 0; i < TOKEN_COUNT; i++) {
 		uint16_t colour;
 		if (parseHex(tokens[TOKEN_NAMES[i]] | (const char *)nullptr, colour)) {
@@ -1658,6 +1825,7 @@ void handle(const char *text)
 	lastHost = millis();
 	linked = true;
 	everLinked = true;
+	hostThisBoot = true;
 	if (!wasLinked) {
 		view::repaint();
 	}
@@ -1720,10 +1888,19 @@ void enter()
 	everLinked = false;
 	protocolOk = true;
 	lastHost = millis();
-	lastHello = 0;
+	lastHello = millis();
 	unlinkedSince = millis();
+	// The intro is once per boot (standaloneIntroShown is not reset here), so reopening Anchor from
+	// the menu goes straight to the list somebody was reading.
 	standaloneIntroUntil = 0;
-	standaloneIntroShown = false;
+	wasBrowsing = browsing();
+	cursorMovedFrom = -1;
+	listFrame.valid = false;
+	// palette[] was filled before main ran, from flint's defaults, so without this a unit with no
+	// desktop drew this one screen in coral while the menu around it wore Anchor's brand.
+	if (!hostTheme) {
+		syncPaletteToChrome();
+	}
 	// Back at the trending list, on its first row. Somebody who left this view and came back is
 	// starting again; a facet of a token they opened five minutes ago is not where they left off,
 	// it is a screen they have to work out.
@@ -1767,9 +1944,20 @@ void tick()
 		standaloneIntroShown = false;
 		view::repaint();
 	}
-	if (!linked && now - lastHello > HELLO_MS) {
+	// The legacy host link, and only while waiting out its grace period on a unit a host has spoken
+	// to this boot. This used to run whenever no host was linked, which on a unit nobody plugged in
+	// is always: a hello written at a port nobody reads, and a full repaint of the browse screen
+	// every two seconds, a visible flash under somebody's thumb for no change at all. `enter` still
+	// sends one hello, which is all a desktop that is listening needs to answer.
+	const bool nowBrowsing = browsing();
+	if (!linked && !nowBrowsing && now - lastHello > HELLO_MS) {
 		lastHello = now;
 		sendHello();
+		// The standby screen counts the seconds since the last frame, so it does want this one.
+		view::repaint();
+	}
+	if (nowBrowsing != wasBrowsing) {
+		wasBrowsing = nowBrowsing;
 		view::repaint();
 	}
 	if (now - lastPower > POWER_MS) {
@@ -1781,11 +1969,12 @@ void tick()
 	// changed — not on the ticks in between, which is the same discipline draw()'s dirty-slot
 	// tracking already holds the cable-fed path to, for the same reason: a redraw nobody can see a
 	// difference in is a flash bought for nothing.
-	if (browsing()) {
+	if (nowBrowsing) {
 		// The intro is the first thing a stranger sees, so it runs the moment this unit starts
 		// drawing its own screen rather than waiting for data to arrive. It used to wait for
 		// `hasData()`, which meant a unit with no key or no network never showed it at all — the one
-		// case where somebody most needs to be told what they are holding.
+		// case where somebody most needs to be told what they are holding. The fetch below starts
+		// under it, so the list is often already there when it ends.
 		if (!standaloneIntroShown) {
 			standaloneIntroShown = true;
 			standaloneIntroUntil = now + STANDALONE_INTRO_MS;
@@ -1884,6 +2073,11 @@ bool browseKey(const view::Key &k)
 				browseBody.top = 0;
 			}
 		} else if (rows > 0) {
+			// Only the cursor moved, so draw() may repaint just the rows it crossed. The first
+			// position since the last paint is kept, in case two presses land before one.
+			if (cursorMovedFrom < 0) {
+				cursorMovedFrom = browseSel;
+			}
 			browseSel = (browseSel + step + rows) % rows;
 		}
 		view::repaint();
@@ -1898,6 +2092,13 @@ bool key(const view::Key &k)
 	// instead. Checked before the cable path rather than after, because a unit at a venue is in this
 	// state permanently and the cable path's first act is to write JSON at a port nobody is reading.
 	if (browsing()) {
+		// Any key ends the intro, and does only that: the press that dismisses a card is not also a
+		// press on the list under it.
+		if (introShowing()) {
+			standaloneIntroUntil = 0;
+			view::repaint();
+			return true;
+		}
 		if (browseKey(k)) {
 			return true;
 		}

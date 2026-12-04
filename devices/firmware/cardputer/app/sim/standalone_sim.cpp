@@ -39,11 +39,11 @@ Detail detailStore;
 // The wall clock the fixture runs on, in milliseconds since the view opened. Short enough that a
 // six second screenshot run reaches the list, long enough that the states before it are visible.
 // Measured from the first `tick()`, which is the moment anchor.cpp starts drawing its own screen.
-// Both are past STANDALONE_INTRO_MS on purpose: the intro card covers the first three seconds, so a
-// join that finished inside it is a state nobody can look at, and these two states are the ones
-// most likely to be wrong.
-constexpr uint32_t JOIN_MS = 4000;
-constexpr uint32_t FIRST_FETCH_MS = 5600;
+// Both are past STANDALONE_INTRO_MS on purpose: the intro card covers the first two seconds unless
+// a key ends it, so a join that finished inside it is a state nobody can look at, and these two
+// states are the ones most likely to be wrong.
+constexpr uint32_t JOIN_MS = 2600;
+constexpr uint32_t FIRST_FETCH_MS = 3600;
 // How long an opened row spends saying "asking OpenSea" before its depth lands. Two different
 // numbers so the facets do not arrive together, which is what the real thing does: they are two
 // requests, a gap apart.
