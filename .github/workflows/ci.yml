@@ -63,7 +63,9 @@ jobs:
       #
       # Three packages, and the third is the one that bites. ImageMagick 6 does not rasterise SVG
       # itself — it shells out to `rsvg-convert` — and on Ubuntu that delegate lives in
-      # libmagickcore-6.q16-6-extra, a *recommend* of imagemagick rather than a depend.
+      # libmagickcore-6.q16-6-extra, a *recommend* of imagemagick rather than a depend. The runner
+      # image moved to Ubuntu 26.04, where that package name no longer exists, so the step installs
+      # whichever libmagickcore-*-extra the release ships.
       #
       # The step then proves it works, and fails if it does not. Without that the suites skip
       # themselves and `node --test` reports a whole skipped describe as no tests at all: the run
@@ -72,7 +74,9 @@ jobs:
       - name: Devices — install a rasteriser, and prove it rasterises
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y imagemagick librsvg2-bin libmagickcore-6.q16-6-extra
+          extra=$(apt-cache search --names-only '^libmagickcore-[0-9.a-z-]+-extra$' | cut -d' ' -f1 | sort | tail -1)
+          echo "ImageMagick delegate package: ${extra:-none found}"
+          sudo apt-get install -y imagemagick librsvg2-bin $extra
           svg='<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="#ff0000"/></svg>'
           for bin in magick convert; do
             command -v "$bin" >/dev/null || continue
@@ -247,3 +251,18 @@ jobs:
         env:
           CI: 'true'
         run: node scripts/device.ts build ${{ matrix.target }}
+
+      # One whole-unit image per target, groundwork for a browser flasher. The build above refused
+      # local credentials and deleted its placeholder compile; `image` checks both again.
+      - name: Merge a keyless flashable image
+        if: steps.firmware-changes.outputs.run == 'true'
+        run: node scripts/device.ts image ${{ matrix.target }}
+
+      - name: Upload the flashable image
+        if: steps.firmware-changes.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware-${{ matrix.target }}
+          path: .cache/device/build/flash/${{ matrix.target }}-full.bin
+          if-no-files-found: error
+          retention-days: 30

@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  arduinoCliRelease,
   assertNoLocalSecrets,
   assertSentinelBinary,
   cardputerLibraryInstallArgs,
   cardputerPlatformInstallArgs,
   concreteTargets,
   esp32CompileArgs,
+  findPlatformio,
   forEachTarget,
   loadToolchain,
   ProcessRunner,
@@ -24,14 +26,89 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("CLI parser", () => {
   test("accepts one known command and one known target", () => {
-    assert.deepEqual(parseCli(["build", "esp32"]), { command: "build", target: "esp32" });
-    assert.deepEqual(parseCli(["sim", "all"]), { command: "sim", target: "all" });
+    const none = { dryRun: false, full: false };
+    assert.deepEqual(parseCli(["build", "esp32"]), { command: "build", target: "esp32", options: none });
+    assert.deepEqual(parseCli(["sim", "all"]), { command: "sim", target: "all", options: none });
   });
 
   test("rejects missing, extra, and unknown arguments with usage", () => {
-    for (const args of [[], ["build"], ["flash", "esp32"], ["build", "cardputer", "extra"]]) {
-      assert.throws(() => parseCli(args), /Usage: node scripts\/device\.ts/);
+    for (const args of [
+      [],
+      ["build"],
+      ["upload", "esp32"],
+      ["build", "cardputer", "extra"],
+      ["build", "esp32", "--dry-run"],
+      ["flash", "esp32", "--force"],
+      ["flash", "esp32", "--port"],
+      ["monitor", "esp32", "--full"],
+    ]) {
+      assert.throws(() => parseCli(args), /Usage: node scripts\/device\.ts/, args.join(" "));
     }
+  });
+
+  test("flash and monitor take one unit and their own options", () => {
+    assert.deepEqual(
+      parseCli([
+        "flash",
+        "cardputer",
+        "--port",
+        "/dev/cu.usbmodem101",
+        "--expect-mac",
+        "10-20-BA-76-2E-80",
+        "--dry-run",
+      ]),
+      {
+        command: "flash",
+        target: "cardputer",
+        options: { port: "/dev/cu.usbmodem101", expectMac: "10:20:ba:76:2e:80", dryRun: true, full: false },
+      },
+    );
+    assert.equal(parseCli(["flash", "esp32", "--full"]).options.full, true);
+    assert.equal(parseCli(["monitor", "esp32", "--port", "/dev/ttyACM0"]).options.port, "/dev/ttyACM0");
+    assert.throws(() => parseCli(["flash", "all"]), /one unit at a time/);
+    assert.throws(() => parseCli(["flash", "esp32", "--expect-mac", "3a:d3:f0"]), /full MAC/);
+  });
+});
+
+describe("PlatformIO discovery", () => {
+  test("a venv whose Python was removed is named, with the command that rebuilds it", () => {
+    const root = mkdtempSync(join(tmpdir(), "anchor-device-venv-test-"));
+    const saved = { PATH: process.env.PATH, ANCHOR_PIO: process.env.ANCHOR_PIO };
+    try {
+      // The layout Homebrew leaves behind when it removes the Python a venv was made with.
+      const venv = join(root, ".cache/tools/pio-venv");
+      mkdirSync(join(venv, "bin"), { recursive: true });
+      symlinkSync("/opt/homebrew/opt/python@3.13/bin/python3.13-removed", join(venv, "bin", "python"));
+      writeFileSync(join(venv, "bin", "pio"), "#!/work/.cache/tools/pio-venv/bin/python\n");
+      writeFileSync(join(venv, "pyvenv.cfg"), "home = /opt/homebrew/opt/python@3.13/bin\n");
+      process.env.PATH = "";
+      delete process.env.ANCHOR_PIO;
+      assert.throws(
+        () => findPlatformio(root, loadToolchain(ROOT)),
+        (error: Error) =>
+          error.message.includes("/opt/homebrew/opt/python@3.13/bin no longer exists") &&
+          error.message.includes("bootstrap cardputer") &&
+          error.message.includes('pip install "platformio==6.2.0"'),
+      );
+    } finally {
+      process.env.PATH = saved.PATH;
+      if (saved.ANCHOR_PIO !== undefined) process.env.ANCHOR_PIO = saved.ANCHOR_PIO;
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("bootstrap downloads a pinned Arduino CLI for both Mac architectures and Linux", () => {
+    const manifest = loadToolchain(ROOT);
+    for (const [platform, arch, asset] of [
+      ["darwin", "arm64", "macOS_ARM64"],
+      ["darwin", "x64", "macOS_64bit"],
+      ["linux", "x64", "Linux_64bit"],
+    ] as const) {
+      const release = arduinoCliRelease(manifest, platform, arch);
+      assert.ok(release?.url.endsWith(`_${asset}.tar.gz`), `${platform}-${arch}`);
+      assert.match(release?.sha256 ?? "", /^[0-9a-f]{64}$/);
+    }
+    assert.equal(arduinoCliRelease(manifest, "win32", "x64"), undefined);
   });
 });
 

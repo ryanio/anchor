@@ -4,7 +4,10 @@
     "nodeMajor": 26,
     "arduinoCli": {
       "version": "1.5.1",
-      "linuxX64Sha256": "28a8e119c498a25607821c36cb2dc49e8463941b261a0d99091baa7bc692dd2b"
+      "linuxX64Sha256": "28a8e119c498a25607821c36cb2dc49e8463941b261a0d99091baa7bc692dd2b",
+      "linuxArm64Sha256": "1e69e077479f300614d4551334e0a33f08ee40b04315d83b8e7e0e94f0d0ee62",
+      "macosArm64Sha256": "cb952e8c1621c95ef5f1d17831c945e3d0ec5973f89c557a7ec8feb9c4f7d4c9",
+      "macosX64Sha256": "c982e940027996bea9901050e95fae99c59c1dcfee54beedecaf28141e7bf2e7"
     },
     "platformioCore": "6.2.0",
     "nativeArduinoCtags": {

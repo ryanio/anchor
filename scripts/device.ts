@@ -1,8 +1,20 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   bootstrapNativeArduinoCtags,
@@ -10,8 +22,28 @@ import {
   needsNativeArduinoCtags,
   verifyNativeArduinoCtags,
 } from "./device-ctags.ts";
+import {
+  type BuiltImages,
+  candidatePorts,
+  type EsptoolDialect,
+  esptoolDialect,
+  esptoolWord,
+  type FlashIo,
+  type FlashOptions,
+  type FlashTarget,
+  fileSize,
+  findEsptool,
+  flashUnit,
+  fullImageSegments,
+  normalizeMac,
+  parseLsof,
+  parsePartitionTable,
+  procHolders,
+  selectPort,
+  sha256,
+} from "./device-flash.ts";
 
-export const COMMANDS = ["doctor", "bootstrap", "build", "sim"] as const;
+export const COMMANDS = ["doctor", "bootstrap", "build", "sim", "image", "flash", "monitor"] as const;
 export const TARGETS = ["cardputer", "esp32", "all"] as const;
 
 export type DeviceCommand = (typeof COMMANDS)[number];
@@ -22,7 +54,13 @@ export interface Toolchain {
   schemaVersion: number;
   tools: {
     nodeMajor: number;
-    arduinoCli: { version: string; linuxX64Sha256: string };
+    arduinoCli: {
+      version: string;
+      linuxX64Sha256: string;
+      linuxArm64Sha256: string;
+      macosArm64Sha256: string;
+      macosX64Sha256: string;
+    };
     platformioCore: string;
     nativeArduinoCtags: { repository: string; commit: string; version: string };
   };
@@ -65,6 +103,8 @@ interface RunOptions {
   env?: NodeJS.ProcessEnv;
   quiet?: boolean;
   timeoutMs?: number;
+  /** Hand the terminal to the command, for a serial monitor. Returns no output. */
+  interactive?: boolean;
 }
 
 export interface CommandRunner {
@@ -77,24 +117,55 @@ const SENTINEL_API_KEY = "anchor-ci-compile-placeholder";
 
 function usage(): string {
   return [
-    "Usage: node scripts/device.ts <doctor|bootstrap|build|sim> <cardputer|esp32|all>",
+    "Usage: node scripts/device.ts <doctor|bootstrap|build|sim|image> <cardputer|esp32|all>",
+    "       node scripts/device.ts flash <cardputer|esp32> [--port <path>] [--expect-mac <mac>] [--full] [--dry-run]",
+    "       node scripts/device.ts monitor <cardputer|esp32> [--port <path>]",
     "",
     "Examples:",
     "  node scripts/device.ts bootstrap all",
     "  node scripts/device.ts build esp32",
+    "  node scripts/device.ts flash cardputer       # build, check the attached unit, write the app",
+    "  node scripts/device.ts monitor cardputer     # watch it boot",
+    "  node scripts/device.ts image esp32           # merge the last keyless build into one 0x0 image",
     "  CI=true node scripts/device.ts build all  # also compile-checks active API paths",
   ].join("\n");
 }
 
-export function parseCli(args: string[]): { command: DeviceCommand; target: DeviceTarget } {
-  if (
-    args.length !== 2 ||
-    !COMMANDS.includes(args[0] as DeviceCommand) ||
-    !TARGETS.includes(args[1] as DeviceTarget)
-  ) {
+export interface ParsedCli {
+  command: DeviceCommand;
+  target: DeviceTarget;
+  options: FlashOptions;
+}
+
+export function parseCli(args: string[]): ParsedCli {
+  const [command, target, ...rest] = args;
+  if (!COMMANDS.includes(command as DeviceCommand) || !TARGETS.includes(target as DeviceTarget)) {
     throw new Error(usage());
   }
-  return { command: args[0] as DeviceCommand, target: args[1] as DeviceTarget };
+  const options: FlashOptions = { dryRun: false, full: false };
+  const unitCommand = command === "flash" || command === "monitor";
+  if (!unitCommand) {
+    if (rest.length > 0) throw new Error(usage());
+    return { command: command as DeviceCommand, target: target as DeviceTarget, options };
+  }
+  if (target === "all") {
+    throw new Error(`${command} works on one unit at a time: name cardputer or esp32.\n\n${usage()}`);
+  }
+  for (let i = 0; i < rest.length; i++) {
+    const flag = rest[i];
+    const value = () => {
+      const next = rest[++i];
+      if (next === undefined || next.startsWith("--"))
+        throw new Error(`${flag} needs a value.\n\n${usage()}`);
+      return next;
+    };
+    if (flag === "--port") options.port = value();
+    else if (flag === "--expect-mac" && command === "flash") options.expectMac = normalizeMac(value());
+    else if (flag === "--dry-run" && command === "flash") options.dryRun = true;
+    else if (flag === "--full" && command === "flash") options.full = true;
+    else throw new Error(`Unknown option ${flag} for ${command}.\n\n${usage()}`);
+  }
+  return { command: command as DeviceCommand, target: target as DeviceTarget, options };
 }
 
 export function pathsForRoot(root: string): DevicePaths {
@@ -153,6 +224,7 @@ export class ProcessRunner implements CommandRunner {
       encoding: "utf8",
       maxBuffer: 128 * 1024 * 1024,
       timeout: options.timeoutMs,
+      stdio: options.interactive ? "inherit" : "pipe",
     });
     const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
     if (!options.quiet && output) process.stdout.write(output);
@@ -183,7 +255,102 @@ function executable(root: string, envName: string, localCandidates: string[], fa
   return fallback;
 }
 
-function tools(root: string): { arduino: string; pio: string } {
+/** Where `bootstrap` creates PlatformIO, and where every command looks first. */
+export const PLATFORMIO_VENV = ".cache/device/platformio/venv";
+/** An older layout some checkouts still have. Used when healthy, never created. */
+const LEGACY_PLATFORMIO_VENV = ".cache/tools/pio-venv";
+
+/**
+ * Why a virtual environment cannot run, or undefined when its interpreter is there. A venv's
+ * `bin/python` is a symlink to the Python that created it, so when Homebrew removes that Python on
+ * an upgrade every script in the venv fails to exec, and the error names the script ("pio") rather
+ * than the interpreter that is actually missing.
+ */
+export function brokenVenvReason(venv: string): string | undefined {
+  const python = join(venv, "bin", "python");
+  try {
+    lstatSync(python);
+  } catch {
+    return `${python} is missing`;
+  }
+  if (existsSync(python)) return undefined;
+  const config = join(venv, "pyvenv.cfg");
+  const home = existsSync(config) ? /^home\s*=\s*(.+)$/m.exec(readFileSync(config, "utf8"))?.[1]?.trim() : "";
+  return `its interpreter${home ? ` in ${home}` : ""} no longer exists (a Homebrew upgrade removes old Pythons)`;
+}
+
+function onPath(name: string): string | undefined {
+  for (const directory of (process.env.PATH ?? "").split(delimiter)) {
+    if (!directory) continue;
+    const path = join(directory, name);
+    try {
+      if (statSync(path).isFile()) return path;
+    } catch {
+      // not in this directory
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Pythons PlatformIO 6.2.0 is known to run on, then whatever python3 is. 3.15 is unproven with
+ * it, so a named older version wins over a newer default.
+ */
+const PYTHON_CANDIDATES = ["python3.12", "python3.13", "python3.11", "python3.10", "python3"];
+
+function choosePython(): string | undefined {
+  const override = process.env.ANCHOR_PYTHON;
+  if (override) return override;
+  for (const name of PYTHON_CANDIDATES) {
+    const path = onPath(name);
+    if (path) return path;
+  }
+  return undefined;
+}
+
+function platformioRebuildCommand(manifest: Toolchain, python: string): string {
+  return [
+    `rm -rf ${PLATFORMIO_VENV}`,
+    `${python} -m venv ${PLATFORMIO_VENV}`,
+    `${PLATFORMIO_VENV}/bin/pip install "platformio==${manifest.tools.platformioCore}"`,
+  ].join(" && ");
+}
+
+/** The PlatformIO to run: an override, a healthy local venv, then `pio` on PATH. */
+export function findPlatformio(root: string, manifest: Toolchain): string {
+  const override = process.env.ANCHOR_PIO;
+  if (override) return override;
+  const broken: string[] = [];
+  for (const venv of [PLATFORMIO_VENV, LEGACY_PLATFORMIO_VENV]) {
+    if (!existsSync(join(root, venv))) continue;
+    const reason = brokenVenvReason(join(root, venv));
+    const pio = join(root, venv, "bin", "pio");
+    if (!reason && existsSync(pio)) return pio;
+    if (reason) broken.push(`${venv}: ${reason}`);
+  }
+  const global = onPath("pio");
+  if (global) return global;
+  if (broken.length > 0) {
+    const python = choosePython();
+    throw new Error(
+      [
+        `PlatformIO cannot run. ${broken.join("; ")}.`,
+        "Recreate it with:",
+        "  node scripts/device.ts bootstrap cardputer",
+        "or by hand:",
+        `  ${platformioRebuildCommand(manifest, python ? (python.split("/").at(-1) as string) : "python3.12")}`,
+        ...(python ? [] : ["No Python found: brew install python@3.12 (macOS) or install python3 (Linux)."]),
+      ].join("\n"),
+    );
+  }
+  return "pio";
+}
+
+// `pio` is resolved on access, so an ESP32-only command never fails over a broken PlatformIO venv.
+function tools(
+  root: string,
+  manifest = loadToolchain(root),
+): { readonly arduino: string; readonly pio: string } {
   return {
     arduino: executable(
       root,
@@ -191,13 +358,111 @@ function tools(root: string): { arduino: string; pio: string } {
       [".cache/device/bin/arduino-cli", ".cache/tools/bin/arduino-cli"],
       "arduino-cli",
     ),
-    pio: executable(
-      root,
-      "ANCHOR_PIO",
-      [".cache/device/platformio/venv/bin/pio", ".cache/tools/pio-venv/bin/pio"],
-      "pio",
-    ),
+    get pio() {
+      return findPlatformio(root, manifest);
+    },
   };
+}
+
+/**
+ * Create PlatformIO Core in its isolated venv unless a working copy of the pinned version is already
+ * there or one was named with ANCHOR_PIO. A venv whose interpreter vanished is rebuilt in place.
+ */
+function ensurePlatformio(root: string, manifest: Toolchain, runner: CommandRunner): void {
+  if (process.env.ANCHOR_PIO) return;
+  const venv = join(root, PLATFORMIO_VENV);
+  const pio = join(venv, "bin", "pio");
+  if (existsSync(venv) && !brokenVenvReason(venv) && existsSync(pio)) {
+    try {
+      if (runner.run(pio, ["--version"], { quiet: true }).includes(manifest.tools.platformioCore)) return;
+    } catch {
+      // unrunnable: rebuild below
+    }
+  }
+  const python = choosePython();
+  if (!python) {
+    throw new Error(
+      "PlatformIO needs Python 3 with venv: brew install python@3.12 (macOS), or install python3 and its venv module (Linux).",
+    );
+  }
+  const version = runner.run(python, ["--version"], { quiet: true }).trim();
+  console.log(`Creating PlatformIO ${manifest.tools.platformioCore} in ${PLATFORMIO_VENV} with ${version}`);
+  if (!/Python 3\.1[0-3]\./.test(version)) {
+    console.warn(
+      `warning: PlatformIO ${manifest.tools.platformioCore} is proven here on Python 3.10 to 3.13, not ${version}. ` +
+        "If the install or a build fails, set ANCHOR_PYTHON to another interpreter and bootstrap again.",
+    );
+  }
+  mkdirSync(dirname(venv), { recursive: true });
+  runner.run(python, ["-m", "venv", "--clear", venv]);
+  runner.run(join(venv, "bin", "pip"), [
+    "install",
+    "--disable-pip-version-check",
+    `platformio==${manifest.tools.platformioCore}`,
+  ]);
+}
+
+export function arduinoCliRelease(
+  manifest: Toolchain,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): { url: string; sha256: string } | undefined {
+  const { version, linuxX64Sha256, linuxArm64Sha256, macosArm64Sha256, macosX64Sha256 } =
+    manifest.tools.arduinoCli;
+  const builds: Record<string, [string, string]> = {
+    "linux-x64": ["Linux_64bit", linuxX64Sha256],
+    "linux-arm64": ["Linux_ARM64", linuxArm64Sha256],
+    "darwin-arm64": ["macOS_ARM64", macosArm64Sha256],
+    "darwin-x64": ["macOS_64bit", macosX64Sha256],
+  };
+  const build = builds[`${platform}-${arch}`];
+  if (!build) return undefined;
+  return {
+    url: `https://github.com/arduino/arduino-cli/releases/download/v${version}/arduino-cli_${version}_${build[0]}.tar.gz`,
+    sha256: build[1],
+  };
+}
+
+/**
+ * Download the pinned Arduino CLI to .cache/device/bin when no copy of that version is configured,
+ * checked against the checksum recorded in devices/toolchain.json before it is unpacked.
+ */
+function ensureArduinoCli(root: string, manifest: Toolchain, runner: CommandRunner): void {
+  if (process.env.ANCHOR_ARDUINO_CLI) return;
+  try {
+    const current = tools(root, manifest).arduino;
+    if (runner.run(current, ["version"], { quiet: true }).includes(manifest.tools.arduinoCli.version)) return;
+  } catch {
+    // absent or unrunnable: install below
+  }
+  const release = arduinoCliRelease(manifest);
+  if (!release) {
+    throw new Error(
+      `No pinned Arduino CLI build for ${process.platform}-${process.arch}. Install ${manifest.tools.arduinoCli.version} and set ANCHOR_ARDUINO_CLI.`,
+    );
+  }
+  const bin = join(root, ".cache", "device", "bin");
+  mkdirSync(bin, { recursive: true });
+  const scratch = mkdtempSync(join(tmpdir(), "anchor-arduino-cli-"));
+  try {
+    const archive = join(scratch, "arduino-cli.tar.gz");
+    runner.run("curl", [
+      "--fail",
+      "--location",
+      "--silent",
+      "--show-error",
+      release.url,
+      "--output",
+      archive,
+    ]);
+    const actual = createHash("sha256").update(readFileSync(archive)).digest("hex");
+    if (actual !== release.sha256) {
+      throw new Error(`Arduino CLI download has sha256 ${actual}, expected ${release.sha256}; not installed`);
+    }
+    runner.run("tar", ["-xzf", archive, "-C", bin, "arduino-cli"]);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 function requireOutput(output: string, expected: string, description: string): void {
@@ -563,7 +828,8 @@ function withIncludePath(env: NodeJS.ProcessEnv, include: string): NodeJS.Proces
   return { ...env, CPATH: env.CPATH ? `${include}:${env.CPATH}` : include };
 }
 
-export function assertNoLocalSecrets(root: string, target: ConcreteTarget): void {
+/** Untracked credential headers a build of `target` would compile in. Never read, only named. */
+export function localSecretFiles(root: string, target: ConcreteTarget): string[] {
   const candidates =
     target === "cardputer"
       ? [
@@ -572,7 +838,11 @@ export function assertNoLocalSecrets(root: string, target: ConcreteTarget): void
           "devices/firmware/cardputer/flint/src/secrets.h",
         ]
       : ["devices/firmware/esp32/app/secrets.h", "devices/firmware/esp32/pulse/secrets.h"];
-  const found = candidates.filter((candidate) => existsSync(join(root, candidate)));
+  return candidates.filter((candidate) => existsSync(join(root, candidate)));
+}
+
+export function assertNoLocalSecrets(root: string, target: ConcreteTarget): void {
+  const found = localSecretFiles(root, target);
   if (found.length > 0) {
     throw new Error(
       `CI compile sentinel refuses local credential files: ${found.join(", ")}. Move them aside before running CI=true.`,
@@ -1021,17 +1291,286 @@ export function forEachTarget(target: DeviceTarget, action: (target: ConcreteTar
   for (const selected of concreteTargets(target)) action(selected);
 }
 
+/** Where `build` leaves each target's images, as its own build system names them. */
+export function builtImages(paths: DevicePaths, manifest: Toolchain, target: FlashTarget): BuiltImages {
+  const merged = join(paths.build, "flash", `${target}-full.bin`);
+  if (target === "cardputer") {
+    const out = join(paths.build, "platformio", manifest.cardputer.boardEnvironment);
+    return {
+      app: join(out, "firmware.bin"),
+      bootloader: join(out, "bootloader.bin"),
+      partitions: join(out, "partitions.bin"),
+      bootApp0: join(
+        paths.platformio,
+        "packages",
+        "framework-arduinoespressif32",
+        "tools",
+        "partitions",
+        "boot_app0.bin",
+      ),
+      merged,
+    };
+  }
+  const out = join(paths.build, "esp32");
+  const sketch = manifest.esp32.sketch.split("/").at(-1) as string;
+  return {
+    app: join(out, `${sketch}.ino.bin`),
+    bootloader: join(out, `${sketch}.ino.bootloader.bin`),
+    partitions: join(out, `${sketch}.ino.partitions.bin`),
+    bootApp0: join(out, "boot_app0.bin"),
+    merged,
+  };
+}
+
+function requireImages(images: BuiltImages, full: boolean): void {
+  const needed = full ? [images.app, images.bootloader, images.partitions, images.bootApp0] : [images.app];
+  const missing = [images.partitions, ...needed].filter((path) => !existsSync(path));
+  if (missing.length > 0) throw new Error(`The build did not leave ${missing.join(", ")}`);
+}
+
+function platformioPython(root: string, manifest: Toolchain): string | undefined {
+  try {
+    const python = join(dirname(findPlatformio(root, manifest)), "python");
+    return existsSync(python) ? python : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function portHolders(port: string): number[] {
+  if (process.platform === "linux") return procHolders(port);
+  // lsof exits 1 and prints nothing when no process has the file open.
+  const result = spawnSync("lsof", ["-t", port], { encoding: "utf8" });
+  if (result.error) throw new Error(`Could not run lsof to check ${port} is free: ${result.error.message}`);
+  return parseLsof(result.stdout ?? "");
+}
+
+function esptoolIo(
+  root: string,
+  paths: DevicePaths,
+  manifest: Toolchain,
+  target: FlashTarget,
+  runner: CommandRunner,
+): FlashIo {
+  let resolved: { command: string; prefix: string[]; dialect: EsptoolDialect } | undefined;
+  const esptool = () => {
+    if (resolved) return resolved;
+    const location = findEsptool(paths.arduinoData, paths.platformio, platformioPython(root, manifest));
+    if (!location) {
+      throw new Error(
+        `No esptool in the pinned toolchain. Run 'node scripts/device.ts bootstrap ${target}' first.`,
+      );
+    }
+    const version = runner.run(location.command, [...location.prefix, "version"], { quiet: true });
+    resolved = { ...location, dialect: esptoolDialect(version) };
+    return resolved;
+  };
+  const args = (port: string | undefined, ...rest: string[]) => {
+    const tool = esptool();
+    return [
+      ...tool.prefix,
+      "--chip",
+      "esp32s3",
+      ...(port ? ["--port", port] : []),
+      ...rest.map((part) =>
+        part.startsWith("0x") || part.includes("/") ? part : esptoolWord(tool.dialect, part),
+      ),
+    ];
+  };
+  const segmentArgs = (segments: Array<[number, string]>) =>
+    segments.flatMap(([offset, path]) => [`0x${offset.toString(16)}`, path]);
+  const writeArgs = (port: string, segments: Array<[number, string]>) =>
+    args(port, "--baud", "921600", "--after", "hard-reset", "write-flash", ...segmentArgs(segments));
+  return {
+    platform: process.platform,
+    listDev: () => readdirSync("/dev"),
+    exists: (path) => existsSync(path),
+    holders: portHolders,
+    identify: (port) => runner.run(esptool().command, args(port, "flash-id")),
+    readFlash: (port, offset, size) => {
+      const scratch = mkdtempSync(join(tmpdir(), "anchor-flash-read-"));
+      try {
+        const file = join(scratch, "region.bin");
+        runner.run(
+          esptool().command,
+          args(port, "read-flash", `0x${offset.toString(16)}`, `0x${size.toString(16)}`, file),
+          { quiet: true },
+        );
+        return readFileSync(file);
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
+      }
+    },
+    merge: (output, segments) => {
+      mkdirSync(dirname(output), { recursive: true });
+      runner.run(esptool().command, args(undefined, "merge-bin", "-o", output, ...segmentArgs(segments)));
+    },
+    write: (port, segments) => {
+      runner.run(esptool().command, writeArgs(port, segments));
+    },
+    describeWrite: (port, segments) => quoted(esptool().command, writeArgs(port, segments)),
+    readFile: (path) => readFileSync(path),
+    log: (line) => console.log(line),
+  };
+}
+
+function buildForFlash(
+  root: string,
+  paths: DevicePaths,
+  manifest: Toolchain,
+  target: FlashTarget,
+  runner: CommandRunner,
+): void {
+  const secrets = localSecretFiles(root, target);
+  if (secrets.length > 0) {
+    console.warn(
+      [
+        `note: building with ${secrets.join(", ")}.`,
+        "Whatever key it holds is compiled into the image and kept in plain text in the unit's flash,",
+        "where anyone holding the unit can read it out over USB. Use a read-only key, never a PAT.",
+      ].join("\n"),
+    );
+  } else {
+    console.log(
+      `note: no ${target} secrets.h, so the unit's OpenSea reader is compiled in its disabled state.`,
+    );
+  }
+  if (target === "cardputer") {
+    verifyPlatformioTool(root, paths, manifest, runner);
+    buildCardputer(root, paths, manifest, runner);
+  } else {
+    verifyArduinoTool(root, manifest, runner);
+    buildEsp32(root, paths, manifest, runner);
+  }
+}
+
+function flash(
+  root: string,
+  paths: DevicePaths,
+  manifest: Toolchain,
+  target: FlashTarget,
+  options: FlashOptions,
+  runner: CommandRunner,
+): void {
+  if (process.env.CI === "true") throw new Error("flash writes to hardware and does not run under CI=true");
+  const images = builtImages(paths, manifest, target);
+  const io = esptoolIo(root, paths, manifest, target, runner);
+  const result = flashUnit(
+    target,
+    options,
+    () => {
+      buildForFlash(root, paths, manifest, target, runner);
+      requireImages(images, options.full);
+      return images;
+    },
+    io,
+  );
+  const monitorHint = `node scripts/device.ts monitor ${target}${options.port ? ` --port ${result.port}` : ""}`;
+  if (!result.written) {
+    console.log(
+      `flash: dry run passed every check for ${target} on ${result.port}. Run without --dry-run to write.`,
+    );
+    return;
+  }
+  const image = options.full ? images.merged : images.app;
+  console.log(
+    [
+      "",
+      `flash: done. Wrote the ${target} ${options.full ? "full image" : "app"} (${fileSize(image)} bytes, sha256 ${sha256(image).slice(0, 16)}) ` +
+        `to MAC ${result.identity.mac} on ${result.port}; esptool verified it on the unit and reset it.`,
+      `Watch it boot: ${monitorHint}`,
+    ].join("\n"),
+  );
+}
+
+/**
+ * Merge the last build of `target` into one image that starts at 0x0, for a browser flasher or
+ * `esptool write-flash 0x0`. It must never carry a credential, so it refuses while a local
+ * secrets.h exists (the last build may have used it) and checks the CI placeholder is absent.
+ */
+function fullImage(
+  root: string,
+  paths: DevicePaths,
+  manifest: Toolchain,
+  target: FlashTarget,
+  runner: CommandRunner,
+): void {
+  const secrets = localSecretFiles(root, target);
+  if (secrets.length > 0) {
+    throw new Error(
+      `image publishes keyless firmware only; move ${secrets.join(", ")} aside, run build again, then image.`,
+    );
+  }
+  const images = builtImages(paths, manifest, target);
+  requireImages(images, true);
+  const segments = fullImageSegments(parsePartitionTable(readFileSync(images.partitions)), images);
+  esptoolIo(root, paths, manifest, target, runner).merge(images.merged, segments);
+  if (readFileSync(images.merged).includes(Buffer.from(SENTINEL_API_KEY))) {
+    rmSync(images.merged, { force: true });
+    throw new Error(`${images.merged} contained the CI placeholder key and was deleted`);
+  }
+  console.log(`image: ${images.merged} (${fileSize(images.merged)} bytes, sha256 ${sha256(images.merged)})`);
+}
+
+function monitor(
+  root: string,
+  paths: DevicePaths,
+  manifest: Toolchain,
+  target: FlashTarget,
+  options: FlashOptions,
+  runner: CommandRunner,
+): void {
+  const port = selectPort(
+    target,
+    process.platform,
+    candidatePorts(process.platform, readdirSync("/dev")),
+    options.port,
+    existsSync,
+  );
+  const holders = portHolders(port);
+  if (holders.length > 0) throw new Error(`${port} is already open in process ${holders.join(", ")}.`);
+  console.log(`monitor: ${port} at 115200 baud. Press Ctrl+C to stop.`);
+  if (target === "cardputer") {
+    runner.run(tools(root, manifest).pio, ["device", "monitor", "--port", port, "--baud", "115200"], {
+      env: platformioEnvironment(paths),
+      interactive: true,
+    });
+  } else {
+    runner.run(
+      tools(root, manifest).arduino,
+      arduinoArgs(paths, ["monitor", "--port", port, "--config", "baudrate=115200"]),
+      { interactive: true },
+    );
+  }
+}
+
 export function execute(
   command: DeviceCommand,
   target: DeviceTarget,
   root = defaultRoot,
   runner: CommandRunner = new ProcessRunner(),
+  options: FlashOptions = { dryRun: false, full: false },
 ): void {
   const paths = pathsForRoot(root);
   const manifest = loadToolchain(root);
   mkdirSync(paths.cache, { recursive: true });
 
+  if (command === "image") {
+    forEachTarget(target, (selected) => fullImage(root, paths, manifest, selected, runner));
+    return;
+  }
+  if (command === "flash" || command === "monitor") {
+    if (target === "all") throw new Error(`${command} works on one unit at a time`);
+    if (command === "flash") flash(root, paths, manifest, target, options, runner);
+    else monitor(root, paths, manifest, target, options, runner);
+    return;
+  }
+
   forEachTarget(target, (selected) => {
+    if (command === "bootstrap") {
+      if (selected === "cardputer") ensurePlatformio(root, manifest, runner);
+      else ensureArduinoCli(root, manifest, runner);
+    }
     if (selected === "cardputer") verifyPlatformioTool(root, paths, manifest, runner);
     else verifyArduinoTool(root, manifest, runner);
     if (command === "bootstrap") {
@@ -1053,8 +1592,8 @@ export function execute(
 
 function main(): void {
   try {
-    const { command, target } = parseCli(process.argv.slice(2));
-    execute(command, target);
+    const { command, target, options } = parseCli(process.argv.slice(2));
+    execute(command, target, defaultRoot, new ProcessRunner(), options);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
