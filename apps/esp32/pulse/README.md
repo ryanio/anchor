@@ -10,8 +10,7 @@ flashing.
 
 The hardware half (touch, power, IMU, audio, Wi-Fi setup, the design system, the LVGL shell and
 `lv_conf.h`) is the platform library in [`platform/esp32/`](../../../platform/esp32). This directory
-holds the screens and the OpenSea feed. `../legacy/` is the older host-fed blitter, kept for
-historical hardware work until it is removed; new development and CI target this sketch.
+holds the screens and the OpenSea feed.
 
 ## The design system
 
@@ -179,7 +178,7 @@ write on the physical unit.
 
 ## Wi-Fi setup, on the glass
 
-`pulse_wifi.{h,cpp}` is the LVGL replacement for `../legacy/app/wifi_setup.cpp`: an `lv_list` of networks,
+`pulse_wifi.{h,cpp}` is the LVGL replacement for the host-fed blitter's `app/wifi_setup.cpp` (removed in December 2026): an `lv_list` of networks,
 the `pulse_keypad` button matrix over an `lv_textarea` in password mode, and a result screen that says what actually
 happened. It owns its own LVGL screen — `open()` remembers whichever screen was loaded and `close()`
 puts it back — so the ambient readout never has to know it exists.
@@ -257,7 +256,7 @@ the unit's revision and stable USB path have been confirmed. See
 ## Measured before the design system
 
 - **Compiles at 677,672 bytes (21% of the 3 MB app partition) and 25,144 bytes of static RAM (7%).**
-  `../legacy/app/` is 963,539 (30%) and 55,392 (16%) — the blitter is *larger*, because it carries the
+  The host-fed blitter (removed since) was 963,539 (30%) and 55,392 (16%) — the blitter is *larger*, because it carries the
   wire-format decoder, the WiFi stack and the setup UI that this sketch does not.
 - **The whole screen lives in 8,816 bytes of LVGL heap**, zero fragmentation, reported by
   `lv_mem_monitor()` in the boot banner and by the simulator at exit. `LV_MEM_SIZE` was 256 kB of
@@ -277,7 +276,7 @@ the unit's revision and stable USB path have been confirmed. See
 
 - **Colour fidelity, and therefore the byte-order conclusion.** The flush hands `Arduino_GFX` native
   `uint16_t` RGB565 with no swap, because `Arduino_ESP32QSPI::writePixels` does the high-byte-first
-  packing itself (`MSB_32_16_16_SET`) and `../legacy/app/app.ino` already depends on exactly that. Read
+  packing itself (`MSB_32_16_16_SET`) and the blitter's `app.ino` depended on exactly that. Read
   rather than remembered — and still not *seen*. If it is wrong the screen comes up with blues where
   the reds are, and the fix is one `lv_draw_sw_rgb565_swap()` in `flush_cb`.
 - **Touch feel.** Touch works on the glass: `pulse_touch.cpp` releases the CST820's reset through

@@ -14,93 +14,6 @@
 
 import { NoDeviceError, open as openStreamDeck } from "./adapters/streamdeck.ts";
 
-/**
- * Open a Cardputer, over USB CDC.
- *
- * Imported lazily so the Stream Deck path is byte-for-byte what it was: nothing here opens a serial
- * port, shells out to `stty`, or reads `/dev/serial/by-id` unless someone asked for a Cardputer.
- *
- * A named port is taken at its word. A guessed one has to answer first — every ESP32-S3 with native
- * USB enumerates through the same Espressif JTAG/serial descriptor whatever is running on it, so
- * matching the port name identifies a chip family and not a device.
- */
-/**
- * Open an ESP32 pulse display over its USB CDC port.
- *
- * The adapter and the serial link both existed; nothing connected them, so a working board sat
- * announcing itself to no one. Over a cable there is no socket to bind and no pairing key to hold,
- * which is why this path needs neither.
- */
-/**
- * Try every port that could be this device, and keep the one that answers as it.
- *
- * Every ESP32-S3 with native USB enumerates through the same Espressif JTAG/serial descriptor, so a
- * port name identifies a chip family and never a device: a Cardputer and a pulse display sitting on
- * one desk are indistinguishable until one of them speaks. Taking `listPorts()[0]` was therefore a
- * coin flip whenever both were plugged in, and the lost half of that flip is not a clean error — the
- * pulse driver opened the Cardputer's port, waited out its handshake timeout, exited 2, and systemd
- * restarted it into the same coin flip. That loop ran 6,601 times before anybody read the journal.
- *
- * A named path is still taken at its word, exactly as before: one candidate, and its error is the
- * one reported. Probing only decides between *several* candidates, and a probe that is not ours is
- * closed immediately rather than left holding a port another service needs.
- */
-async function firstPortThatAnswers<T>(
-  kind: string,
-  candidates: readonly string[],
-  attempt: (port: string) => Promise<T>,
-): Promise<T> {
-  if (candidates.length === 0) {
-    process.stderr.write(`no serial port found for ${kind}\n`);
-    process.exit(2);
-  }
-  const failures: string[] = [];
-  for (const port of candidates) {
-    try {
-      return await attempt(port);
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      failures.push(`  ${port}: ${detail}`);
-      // One candidate and it failed: that is a named port, or the only port there is. Its own error
-      // is more use than a summary of a list with one entry in it.
-      if (candidates.length === 1) {
-        process.stderr.write(`${detail}\n`);
-        process.exit(2);
-      }
-    }
-  }
-  process.stderr.write(`no port answered as ${kind}:\n${failures.join("\n")}\n`);
-  process.exit(2);
-}
-
-async function openEsp32(tokens: Tokens, path?: string) {
-  const { listPorts, openSerialLink } = await import("./adapters/esp32-serial.ts");
-  const { attach } = await import("./adapters/esp32.ts");
-  const candidates = path === undefined ? listPorts() : [path];
-  // Shorter than the 5s default when there is a list to get through: a pulse display sends HELLO
-  // unprompted every 500ms, so a port that has not spoken in two seconds is not one.
-  const timeoutMs = candidates.length > 1 ? 2000 : 5000;
-  return await firstPortThatAnswers("an ESP32 pulse display", candidates, async (port) => {
-    const link = openSerialLink(port);
-    try {
-      return await attach(link, tokens, {}, timeoutMs);
-    } catch (error) {
-      // Whatever this port is, it is not ours to hold open — the Cardputer service needs its own.
-      link.close();
-      throw error;
-    }
-  });
-}
-
-async function openCardputer(tokens: Tokens, path?: string) {
-  const { listPorts, open } = await import("./adapters/cardputer.ts");
-  const candidates = path === undefined ? listPorts() : [path];
-  return await firstPortThatAnswers("a Cardputer", candidates, (port) =>
-    // A named path keeps its old behaviour of being taken at its word; a guessed one has to answer.
-    open(tokens, port, { confirmMs: path === undefined ? 3000 : 0 }),
-  );
-}
-
 /** Build a hardware-free device for `--dry-run`. */
 async function openVirtual(model: string) {
   const { GEOMETRIES, VirtualDevice } = await import("./adapters/virtual.ts");
@@ -116,7 +29,7 @@ import { loadConfig } from "./config.ts";
 import { loadGlyphMetrics } from "./glyphs.ts";
 import { prefetch } from "./images.ts";
 import { Painter } from "./painter.ts";
-import { BROWSE_PAGES, Panel, type PanelState, STRIP_SLOT } from "./panel.ts";
+import { BROWSE_PAGES, Panel, type PanelState } from "./panel.ts";
 import { clearRasterCache } from "./raster.ts";
 import * as anchor from "./state/anchor.ts";
 import { EMPTY_PORTFOLIO, type PortfolioSnapshot, type Timeframe } from "./state/anchor.ts";
@@ -124,18 +37,10 @@ import { DesktopState, sessionLocked } from "./state/desktop.ts";
 import type { TrendingCollection, TrendingToken } from "./state/discovery.ts";
 import * as discovery from "./state/discovery.ts";
 import * as hypr from "./state/hypr.ts";
-import { loadTokens, type Tokens } from "./tokens.ts";
+import { loadTokens } from "./tokens.ts";
 
 const TICK_MS = 1000;
 const SERVICE_POLL_MS = 15000;
-/**
- * Liveness for a device that can tell the difference between an idle host and a dead one.
- *
- * An unchanged panel writes nothing, which is the whole reason an idle device costs no USB traffic
- * — but from the far end of the cable silence and a crashed host look identical. The Cardputer
- * firmware treats fifteen seconds of it as a lost link, so the host speaks every five.
- */
-const PING_MS = 5000;
 
 interface Options {
   configPath?: string;
@@ -147,10 +52,6 @@ interface Options {
   theme?: string;
   dryRun: boolean;
   model: string;
-  cardputer: boolean;
-  cardputerPath?: string;
-  esp32: boolean;
-  esp32Path?: string;
 }
 
 function parseArgs(argv: readonly string[]): Options {
@@ -159,8 +60,6 @@ function parseArgs(argv: readonly string[]): Options {
     list: false,
     dryRun: false,
     model: "plus",
-    cardputer: false,
-    esp32: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -171,12 +70,7 @@ function parseArgs(argv: readonly string[]): Options {
     else if (arg === "--page") options.page = argv[++i];
     else if (arg === "--theme") options.theme = argv[++i];
     else if (arg === "--model") options.model = argv[++i] ?? "plus";
-    else if (arg === "--cardputer") {
-      options.cardputer = true;
-      // An optional path, so `--cardputer /dev/ttyACM1` names one and `--cardputer` finds one.
-      const next = argv[i + 1];
-      if (next !== undefined && !next.startsWith("-")) options.cardputerPath = argv[++i];
-    } else if (arg === "--dry-run") {
+    else if (arg === "--dry-run") {
       options.dryRun = true;
       options.once = true;
     } else if (arg === "--list") options.list = true;
@@ -191,15 +85,9 @@ function parseArgs(argv: readonly string[]): Options {
           "  --theme <name>      render in this Omarchy theme instead of the active one\n" +
           "  --dry-run           render with no hardware attached; implies --once\n" +
           "  --model <name>      geometry for --dry-run (plus, original, mini, xl)\n" +
-          "  --cardputer [port]  drive an M5Stack Cardputer over USB CDC instead of a Stream Deck\n" +
-          "  --esp32 [port]      drive an ESP32 pulse display over USB CDC\n" +
           "  --list              list attached devices and exit\n",
       );
       process.exit(0);
-    } else if (arg === "--esp32") {
-      options.esp32 = true;
-      const next = argv[i + 1];
-      if (next !== undefined && !next.startsWith("--")) options.esp32Path = argv[++i];
     }
   }
   return options;
@@ -235,31 +123,18 @@ async function main(): Promise<void> {
 
   if (options.list) {
     const { listStreamDecks } = await import("@elgato-stream-deck/node");
-    const { listPorts } = await import("./adapters/cardputer.ts");
     const found = await listStreamDecks();
-    const ports = listPorts();
-    if (found.length === 0 && ports.length === 0) process.stdout.write("no devices found\n");
+    if (found.length === 0) process.stdout.write("no devices found\n");
     for (const device of found) {
       process.stdout.write(`${device.model}\t${device.path}\t${device.serialNumber ?? "-"}\n`);
     }
-    // Listed as a candidate rather than as a Cardputer, because that is all the descriptor says.
-    // Every ESP32-S3 with native USB enumerates through the same Espressif JTAG/serial device, and
-    // the board on this desk that looked exactly like a Cardputer turned out to be an N16R8 devkit.
-    // Only the handshake `--cardputer` performs can tell them apart.
-    for (const port of ports) process.stdout.write(`esp32?\t${port}\t-\n`);
     return;
   }
 
   const { config, source } = loadConfig(options.configPath);
   let tokens = loadTokens(options.theme);
   const openDevice = async () =>
-    options.dryRun
-      ? await openVirtual(options.model)
-      : options.esp32
-        ? await openEsp32(tokens, options.esp32Path)
-        : options.cardputer
-          ? await openCardputer(tokens, options.cardputerPath)
-          : await openStreamDeck(tokens);
+    options.dryRun ? await openVirtual(options.model) : await openStreamDeck(tokens);
 
   let device = await openDevice();
   const panel = new Panel(config, tokens);
@@ -302,8 +177,8 @@ async function main(): Promise<void> {
   /**
    * Reopen the device after it stops answering.
    *
-   * A USB device can go away and come back under the same path: an ESP32 resets and re-enumerates,
-   * a Stream Deck wedges. The old handle stays open and writable and goes nowhere, so a panel that
+   * A USB device can go away and come back under the same path: a Stream Deck wedges or is
+   * replugged. The old handle stays open and writable and goes nowhere, so a panel that
    * opened once at startup paints into a dead file descriptor for as long as it runs — which looks
    * exactly like the hardware died. Reopening is the whole fix; the backoff is so a device that is
    * genuinely unplugged does not spin.
@@ -555,23 +430,6 @@ async function main(): Promise<void> {
   };
   listen();
 
-  /**
-   * A committed filter string from a device with a keyboard.
-   *
-   * The decision to treat typed text as a filter is made here rather than in the adapter, and that
-   * is deliberate: the Cardputer adapter never turns a keystroke into a `DeviceInput` at all — its
-   * tests exhaust the key space to prove it — so a keyboard cannot manufacture panel input on its
-   * own. This is the host choosing, at one call site, to narrow rows it already has. Nothing
-   * evaluates the string, it never reaches `actions.dispatch`, and it is never a query parameter to
-   * the data service; that would be an untrusted device steering the host's requests.
-   */
-  if ("onQuery" in device) {
-    (device as { onQuery(handler: (text: string) => void): void }).onQuery((text) => {
-      if (!panel.handle({ kind: "text", slot: STRIP_SLOT, value: text })) return;
-      void repaint();
-    });
-  }
-
   const unsubscribe = hypr.subscribe((name) => {
     if (
       name.startsWith("workspace") ||
@@ -596,20 +454,11 @@ async function main(): Promise<void> {
     await refreshPortfolio(true);
     await refreshDiscovery(true);
   }, SERVICE_POLL_MS);
-  // Only a device that can lose the link needs one; a Stream Deck notices a dead host by being
-  // unplugged from it.
-  const ping =
-    "ping" in device
-      ? setInterval(() => {
-          void (device as { ping(): Promise<void> }).ping();
-        }, PING_MS)
-      : null;
 
   const shutdown = async (): Promise<void> => {
     clearInterval(tick);
     clearInterval(lockWatch);
     clearInterval(servicePoll);
-    if (ping !== null) clearInterval(ping);
     unsubscribe();
     await device.close();
     process.exit(0);

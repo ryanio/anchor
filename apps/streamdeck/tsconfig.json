@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "lib": ["esnext"]
   },
-  "include": ["src/**/*.ts", "../esp32/legacy/**/*.ts"]
+  "include": ["src/**/*.ts"]
 }

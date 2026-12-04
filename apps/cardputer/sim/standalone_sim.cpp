@@ -5,8 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-// The simulator's half of the device's own fetch, built instead of ../src/standalone.cpp — the same
-// swap cable_sim.cpp makes for the cable, and the same one flint makes for net.cpp. There is no
+// The simulator's half of the device's own fetch, built instead of ../src/standalone.cpp, the same
+// swap flint makes for net.cpp. There is no
 // WiFi here and no OpenSea to call.
 //
 // This used to be a stub that simply never had data, with a note saying "if the rendering side ever

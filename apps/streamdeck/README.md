@@ -1,7 +1,8 @@
-# devices
+# Stream Deck
 
-Anchor on physical hardware. The Stream Deck is the first device; ESP32 displays and Cardputers
-are the reason the layer exists at all.
+Anchor on a Stream Deck, plus the device review renderer. A Stream Deck has no processor to render
+with, so a desktop process paints it. The Cardputer and the ESP32 display render on their own and
+have no host adapter here; their firmware is in `apps/cardputer/` and `apps/esp32/`.
 
 See [the physical device inventory](../../docs/device-hardware.md) for the intended onsite fleet and
 the observations still needed for each unit. The [independent app roadmap](../../docs/device-roadmap.md)

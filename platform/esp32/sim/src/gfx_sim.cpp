@@ -20,7 +20,7 @@
 /*
  * The library's own 5x7 table, included rather than copied.
  *
- * `sim/run.sh` finds the installed GFX_Library_for_Arduino — the same library `arduino-cli`
+ * `apps/esp32/sim/lvgl.sh` finds the installed GFX_Library_for_Arduino — the same library `arduino-cli`
  * compiles the firmware against — and passes the path to its font header in. A copy in this tree
  * would be a second source of truth about what the device draws, which is the mistake
  * `docs/devices-esp32.md` spends a section refusing to make about renderers.

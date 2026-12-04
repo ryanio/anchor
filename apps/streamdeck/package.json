@@ -12,7 +12,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test && node --test '../esp32/legacy/**/*.test.ts'"
+    "test": "node --test"
   },
   "dependencies": {
     "@elgato-stream-deck/node": "7.6.3"
