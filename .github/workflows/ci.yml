@@ -72,12 +72,13 @@ jobs:
       - name: Devices — install a rasteriser, and prove it rasterises
         run: |
           sudo apt-get update -qq
-          # The extras package carries ImageMagick 6's SVG coder, and its name follows the library ABI
-          # (q16-6 on jammy, q16-7 on noble). Hard-coding one broke CI when the runner image moved.
-          extra=$(apt-cache pkgnames libmagickcore-6.q16- | grep -E -- '-extra$' | sort | tail -1)
-          [ -n "$extra" ] || { echo "::error::no libmagickcore-6.q16-*-extra package on this image"; exit 1; }
-          echo "installing $extra"
-          sudo apt-get install -y imagemagick librsvg2-bin "$extra"
+          # The extras package carries ImageMagick's SVG coder, and its name follows the major version
+          # and library ABI (6.q16-6 on jammy, 6.q16-7 on noble, 7.q16-* on 26.04). Hard-coding one
+          # broke CI when the runner image moved, so take whichever the image carries, newest first.
+          # An image without one still gets ImageMagick and rsvg; the render below is the real gate.
+          extra=$(apt-cache pkgnames libmagickcore- | grep -E -- '^libmagickcore-[0-9]+\.q16-[0-9]+-extra$' | sort -V | tail -1 || true)
+          echo "extras package: ${extra:-none on this image}"
+          sudo apt-get install -y imagemagick librsvg2-bin $extra
           svg='<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1" fill="#ff0000"/></svg>'
           for bin in magick convert; do
             command -v "$bin" >/dev/null || continue
