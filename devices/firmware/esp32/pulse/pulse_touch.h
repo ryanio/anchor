@@ -29,9 +29,9 @@
  *     the gestures each of them sees.
  *
  * So the gestures are not forced through an API that wants raw state. This reads the controller
- * directly — with the *same* access pattern `app/sensors.cpp` proved on this silicon, single
- * registers with a stop between the address and the read, because this part refused a six-byte burst
- * from 0x01 while answering the identical registers one at a time — and hands LVGL a level.
+ * directly and hands LVGL a level. `pulse_touch.cpp` reads the five registers from 0x02 in one burst
+ * once it has checked, on this unit, that a burst agrees with single-register reads; until then, and
+ * for good if it ever disagrees, it uses the single reads `app/sensors.cpp` proved.
  *
  * ## What is emphatically not reinvented
  *
@@ -43,14 +43,12 @@
  * it, and holds TP_INT at its idle level. Losing any of that is losing the only touch bring-up this
  * project has that works, so it is called rather than copied.
  *
- * ## What no desk can tell you
+ * ## What is known on glass, and what is not
  *
- * Whether the raw coordinates need flipping or swapping to land on the pixel under the finger.
- * `docs/devices-esp32.md` records that this controller has never answered with a coordinate on this
- * board at all, so orientation is not merely unverified — the thing that would produce the number
- * has not been seen to produce one. `ORIENTATION` below is the identity mapping and says so; it is
- * the first thing to check with a finger on lit glass, and `pulse.ino` prints every raw sample so
- * that check costs one flash and no code.
+ * Touch works on the measured V2 unit: taps land on the key under the finger, lists scroll, and the
+ * lag and fling reports in `docs/devices-esp32.md` ("Touch lag, measured, 2026-09-25") came from a
+ * finger on it. Whether another unit's controller is mounted the same way round is not known; the
+ * calibration readout in `pulse.ino` prints every resolved touch so it costs one flash to check.
  */
 namespace pulse_touch {
 
@@ -60,6 +58,10 @@ void begin();
 /*
  * Is there a finger on the glass right now, and where.
  *
+ * On the read that ends a contact this returns false *and* writes the coordinate the finger actually
+ * lifted at into `x` and `y`, which is where LVGL should see the release. On every other false
+ * return they are left alone.
+ *
  * Returns false when nothing is down *or* when the bus did not answer — which are deliberately the
  * same answer here. A controller that has gone quiet is not a controller reporting a press, and a
  * UI that latches "pressed" because an I2C read failed is a UI that fires whatever is under the
@@ -67,8 +69,7 @@ void begin();
  */
 bool read(int16_t *x, int16_t *y);
 
-/* Has this ever returned a coordinate? For the boot banner, and for the honest half of the report
- * above: on this board, as of writing, nothing has ever made it true. */
+/* Has this ever returned a coordinate? For the boot banner. */
 bool everSeen();
 
 }  // namespace pulse_touch
