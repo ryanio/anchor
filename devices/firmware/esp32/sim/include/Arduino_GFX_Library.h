@@ -111,12 +111,17 @@ class Arduino_CO5300 {
   void print(const String &s) { print(s.c_str()); }
 
   void setBrightness(uint8_t brightness);
+  /* The controller's display-off/sleep-in and the reverse. The picture survives in the panel's own
+   * memory; a photograph of a sleeping panel is black. */
+  void displayOn();
+  void displayOff();
 
   /* ------------------------------------------------------------------ the simulator's half ---- */
 
   int16_t simWidth() const { return width_; }
   int16_t simHeight() const { return height_; }
   uint8_t simBrightness() const { return brightness_; }
+  bool simDisplayOn() const { return display_on_; }
   const uint16_t *simPixels() const { return pixels_.data(); }
   /* Cleared by `fillScreen`, so the log is what is on the panel now rather than what ever was. */
   const std::vector<GfxTextDraw> &simText() const { return text_; }
@@ -134,6 +139,7 @@ class Arduino_CO5300 {
   std::vector<uint16_t> pixels_;
   bool begun_ = false;
   uint8_t brightness_ = 0;
+  bool display_on_ = true;
 
   int16_t cursor_x_ = 0;
   int16_t cursor_y_ = 0;

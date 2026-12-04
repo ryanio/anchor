@@ -55,6 +55,12 @@ const PROGRAMS: readonly HostProgram[] = [
     quiet: true,
   },
   {
+    // Idle dimming, motion, and the fidget wheel decide what the unit does when nobody is looking.
+    name: "the ESP32 charm dims on idle, reads motion conservatively, and settles the wheel on a slice",
+    sources: [join(ESP32, "host", "charm.cpp")],
+    quiet: true,
+  },
+  {
     // The keypad layout decides which characters a passphrase can contain.
     name: "the ESP32 keypad reaches every printable ASCII character in three taps or fewer",
     sources: [join(ESP32, "host", "keypad.cpp")],

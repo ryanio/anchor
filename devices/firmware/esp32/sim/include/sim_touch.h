@@ -29,6 +29,8 @@ namespace pulse_touch {
  * module's failure screen unexercised.
  */
 void simQueuePress(int16_t x, int16_t y, uint32_t hold_ms = 0);
+/* A finger that lands at (x, y), moves in a straight line to (x2, y2) over `ms`, and lifts there. */
+void simQueueDrag(int16_t x, int16_t y, int16_t x2, int16_t y2, uint32_t ms);
 }  // namespace pulse_touch
 
 #endif /* ANCHOR_SIM_TOUCH_H */

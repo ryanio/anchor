@@ -105,18 +105,20 @@ what they say when a person uses them rather than only what they are called:
   as written, and a clean **1.05 g** gravity vector at the ±2 g scale factor. The registers reading
   back what was written is the control: a bus answering with noise or with zeroes could not produce
   that, and a scale factor applied to the wrong part would not land on gravity.
-- **Touch is built and unproven.** The CST820 identifies itself — chip `0xB7`, vendor `0x41` — and
-  has **never produced a coordinate**. It also refused a six-byte burst read from register `0x01`
-  while answering single-register reads of the same registers, which is why `app/sensors.cpp` reads
-  one register at a time with a stop rather than a repeated start. Whether that was the problem is
-  not known. **Nothing here claims touch works**; it needs a finger on the lit glass.
+- **Touch works, once its reset is released.** The CST820 identifies itself (chip `0xB7`, vendor
+  `0x41`) and produced no coordinate in `sensors/`'s first run, because its reset line hangs off the
+  TCA9554 expander at 0x20 and nothing had released it. With that released (`sensors::begin()`),
+  the `pulse/` firmware has been used by touch on the glass since 2026-09-25: the keypad typed what
+  was tapped and lists scrolled (`docs/devices-esp32.md`, "Touch lag, measured"). The six-byte burst
+  from `0x01` that it refused was read while the controller was still held in reset;
+  `pulse/pulse_touch.cpp` now checks a burst from `0x02` against single reads on each unit before
+  using it.
 
 **Not measured:**
 
 - Wi-Fi, TLS-PSK, and free heap with a radio and a TLS session up.
-- A touch coordinate, and therefore any gesture. The driver is in `app/sensors.cpp` and HELLO claims
-  tap and swipe, but the claim is about what the firmware is prepared to *send*, not about what the
-  glass has been seen to do.
+- Touch through `app/` specifically. HELLO claims tap and swipe, which is what that firmware is
+  prepared to send; touch was proven on the glass through `pulse/`, not through this host link.
 - Colour fidelity, beyond an eye. The framebuffer is handed to the driver as native-endian RGB565
   with no swap pass. The board is flashed, running, and **painting correctly on the glass as of
   2026-09-14** — Ryan looked, which is what this file used to say the open question needed — so a
@@ -464,11 +466,10 @@ a run is reproducible; the radio answers on a schedule with a join rule (open jo
 under eight characters fails); NVS is a text file; and the cable is whatever `--host` and `--feed`
 say it is.
 
-Not simulated at all, on purpose: **touch below the gesture layer**. The CST820 has never answered
-with a coordinate on this board, so `sim/src/sensors_sim.cpp` injects `sensors::Event` directly
-rather than pretending to be an I2C part whose real behaviour nobody has seen. Everything above that
-point is the firmware's own code. **Whether a finger on the glass ever becomes one of these events is
-the one question this harness cannot answer**, and it is still the open one.
+Not simulated at all, on purpose: **touch below the gesture layer**. `sim/src/sensors_sim.cpp`
+injects `sensors::Event` directly, and `sim/src/pulse_touch_sim.cpp` injects a finger at the level
+LVGL reads, rather than replaying CST820 registers. Everything above that point is the firmware's own
+code. Settling, burst reads and orientation on the glass are what this harness cannot answer.
 
 `sim/wifi_setup.test.ts` runs six of these scenarios on every `npm test`, and skips — loudly — where
 there is no C++ compiler or no Arduino_GFX to borrow a font from.
@@ -542,17 +543,19 @@ rather than an omission.
   changed, because a band of whole rows is contiguous in the framebuffer and needs no per-row loop.
   A narrow change in the middle of a wide panel still pushes full-width rows. Measure before making
   it cleverer.
-- **Touch is wired and has never been seen to work.** This entry used to read "Touch, the IMU and
+- **Touch is wired, and works through `pulse/`.** This entry used to read "Touch, the IMU and
   the side buttons are all unused. The HELLO input mask is zero." Not one of those three devices is
   described correctly by it, and each is wrong in a different way:
   - The mask is no longer zero. `say_hello()` claims `(1<<ANCHOR_INPUT_TAP)|(1<<ANCHOR_INPUT_SWIPE)`
     and `app/sensors.cpp` sends them, recognised from coordinates rather than from the controller's
     gesture register, because parts in this family differ over whether that register is populated at
-    all. The open question is the one above: the CST820 has still never produced a coordinate.
-  - The IMU is unwired **by decision, not by omission** — and it is the one of the two that is
-    proven. `app/sensors.h` carries the argument: this display sits still on a desk and is glanced
-    at, and a page that turns because somebody set a mug down next to it is a worse device. Tilt
-    went to the Cardputer, which is the unit already in a hand.
+    all. Touch has since worked on the glass through `pulse/`; through this blitter it has not been
+    exercised.
+  - The IMU is unwired in `app/` **by decision, not by omission**. `app/sensors.h` carries the
+    argument: a page that turns because somebody set a mug down next to it is a worse device.
+    `pulse/` does read it (`pulse_imu.cpp`), and keeps to that argument: nothing pages or opens on
+    motion. A shake wakes the screen and makes the companion hop, lying face down sleeps it, and
+    turning it over makes the companion tumble.
   - There are no side buttons to be unused. `probe/` did measure external pull-ups on GPIO 1, 2 and
     21 alongside the bus pins; reading them as "what a side button looks like" was an inference laid
     over a measurement, and nothing has ever confirmed a button behind them. The firmware states it

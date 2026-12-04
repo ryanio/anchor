@@ -45,7 +45,10 @@ constexpr uint32_t HOLD_MS = 160;
 struct Press {
 	int16_t x = 0;
 	int16_t y = 0;
+	int16_t x2 = 0; /* where a drag ends; equal to x, y for a press */
+	int16_t y2 = 0;
 	uint32_t hold = HOLD_MS;
+	uint32_t from = 0;
 	uint32_t until = 0;
 	bool started = false;
 };
@@ -62,15 +65,21 @@ bool read(int16_t *x, int16_t *y) {
 	Press &press = queued.front();
 	if (!press.started) {
 		press.started = true;
+		press.from = millis();
 		press.until = millis() + press.hold;
 	}
 	if (millis() >= press.until) {
+		/* The lift is reported where the finger was, as `pulse_touch.cpp` reports it. */
+		if (x != nullptr) *x = press.x2;
+		if (y != nullptr) *y = press.y2;
 		queued.pop_front();
 		return false;
 	}
 	seen = true;
-	if (x != nullptr) *x = press.x;
-	if (y != nullptr) *y = press.y;
+	const int32_t span = (int32_t)(press.until - press.from);
+	const int32_t at = (int32_t)(millis() - press.from);
+	if (x != nullptr) *x = (int16_t)(press.x + (press.x2 - press.x) * at / (span == 0 ? 1 : span));
+	if (y != nullptr) *y = (int16_t)(press.y + (press.y2 - press.y) * at / (span == 0 ? 1 : span));
 	return true;
 }
 
@@ -82,7 +91,19 @@ void simQueuePress(int16_t x, int16_t y, uint32_t hold_ms) {
 	Press press;
 	press.x = x;
 	press.y = y;
+	press.x2 = x;
+	press.y2 = y;
 	if (hold_ms > 0) press.hold = hold_ms;
+	queued.push_back(press);
+}
+
+void simQueueDrag(int16_t x, int16_t y, int16_t x2, int16_t y2, uint32_t ms) {
+	Press press;
+	press.x = x;
+	press.y = y;
+	press.x2 = x2;
+	press.y2 = y2;
+	press.hold = ms == 0 ? HOLD_MS : ms;
 	queued.push_back(press);
 }
 

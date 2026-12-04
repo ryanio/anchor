@@ -18,10 +18,9 @@
  * The doc names this case and leaves it open — a standalone renderer for real portfolio data with
  * no host present is "a separate, larger call". Ryan made it, and this is that renderer.
  *
- * **`app/` is untouched and stays the one that works** until this is proven on glass. That is not
- * caution for its own sake: there is a deadline on `app/`, another agent is adding a data module to
- * it right now, and nothing here has been flashed. This sketch compiles and it renders in the host
- * simulator; no pixel of it has been seen on the panel.
+ * This is the firmware these units run. It has been flashed and used on the glass: the boot banner
+ * of 2026-09-22 and the touch, tearing and keypad measurements of 2026-09-25 in
+ * `docs/devices-esp32.md` came from it. `app/` stays in the tree for historical hardware work.
  *
  * ## What is where
  *
@@ -45,6 +44,11 @@
 #include "pulse_feed_view.h"
 #include "pulse_explore.h"
 #include "pulse_companion.h"
+#include "pulse_charm.h"
+#include "pulse_example.h"
+#include "pulse_fidget.h"
+#include "pulse_imu.h"
+#include "pulse_audio.h"
 
 /* The companion is the home screen. Set this to 0 to boot to the ambient readout instead. With the
  * companion home that readout is not shown; Explore's Portfolio page carries the same figures. */
@@ -178,6 +182,17 @@ static bool presented = false;
  */
 static uint32_t lv_tick_from_millis(void) {
   return millis();
+}
+
+/*
+ * The second half of LVGL's pool, from PSRAM, added right after `lv_init()`. `lv_conf.h` has why it
+ * is a second pool rather than a bigger first one. With no PSRAM this adds nothing and the unit runs
+ * on the first 128 KiB, which is what it did before.
+ */
+static void grow_lvgl_pool(void) {
+  void *extra = heap_caps_malloc(ANCHOR_LV_MEM_EXTRA, MALLOC_CAP_SPIRAM);
+  if (extra == nullptr) return;
+  if (lv_mem_add_pool(extra, ANCHOR_LV_MEM_EXTRA) == nullptr) heap_caps_free(extra);
 }
 
 /*
@@ -355,13 +370,19 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
   static int16_t last_x = 0;
   static int16_t last_y = 0;
   pulse_perf::noteInputRead(millis());
-  int16_t x = 0;
-  int16_t y = 0;
+  int16_t x = INT16_MIN;
+  int16_t y = INT16_MIN;
   if (pulse_touch::read(&x, &y)) {
     last_x = x;
     last_y = y;
-    data->state = LV_INDEV_STATE_PRESSED;
+    /* A touch that wakes a dark panel only wakes it; see `pulse_charm::noteTouch`. */
+    data->state = pulse_charm::noteTouch() ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
   } else {
+    /* The driver reports where the finger really lifted on the read that ends a contact. */
+    if (x != INT16_MIN && y != INT16_MIN) {
+      last_x = x;
+      last_y = y;
+    }
     data->state = LV_INDEV_STATE_RELEASED;
   }
   data->point.x = last_x;
@@ -371,18 +392,11 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data) {
 /* ---------------------------------------------------------------------------- the reading ---- */
 
 /*
- * What the panel says, today, with nothing feeding it.
+ * The ambient screen's reading, composed from the feed by `refresh_feed()` below.
  *
- * These are the figures from `review/devices/pulse-amoled.png`'s sibling state — the design target
- * for this screen — and they are hard-coded because the thing that will replace them does not exist
- * yet: a data module (`feed.{h,cpp}`) is being written in `app/` by another agent as this lands. The
- * seam is `pulse_ui::Reading`, which takes formatted strings precisely so that whatever produces
- * them owns the formatting.
- *
- * **This is placeholder data and the panel must never be mistaken for live.** That is what the
- * footer is for: it counts up from boot, so a screen nobody has fed says how old its reading is and
- * keeps saying it. A number with no age on it is the failure `theme/README.md` principle 6 names,
- * and the one this project has already shipped once.
+ * Every figure on it comes from `feed::snapshot()` and carries the age of the fetch it came from; an
+ * unfed screen says what it is waiting for rather than showing a number. `pulse_ui::Reading` takes
+ * formatted strings so that the feed owns the formatting.
  */
 static pulse_ui::Screen screen;
 
@@ -538,6 +552,8 @@ static void refresh_feed(void) {
 
   screen = pulse_feed_view::compose(trending, portfolio, millis() / ROTATE_MS);
   pulse_explore::update(trending, portfolio, millis());
+  pulse_fidget::setItems(view_tokens, trending.count);
+  pulse_example::setCount((unsigned)trending.count);
 
   /* The companion reacts to the same readings, already formatted. See `pulse_companion_model.h`. */
   static char companion_age[16];
@@ -573,18 +589,11 @@ static void refresh_feed(void) {
 /*
  * A touch puts its own coordinate in the footer for four seconds, and prints it.
  *
- * This is the only thing a tap does on this screen, and it is deliberately a **diagnostic rather
- * than a product behaviour**. There is no second page to turn to yet and inventing one here would
- * be inventing what the device is for; what there *is* is an open question that a person with a
- * finger and a lit panel can close in ten seconds, and nothing else can:
- *
- *   `docs/devices-esp32.md` records the CST820 on this board answering its identity registers and
- *   **never once answering with a coordinate**. So `pulse_touch.cpp` maps raw x and y straight
- *   through, with a comment saying it is the identity mapping because there is no measurement to
- *   base a transform on. Whoever flashes this first can read the answer off the glass: touch the
- *   top-left corner and the footer should say a small x and a small y. If it says nothing, the
- *   controller is still silent. If the numbers are mirrored or transposed, `mapX`/`mapY` is the one
- *   function to change, and the numbers to change it with are on the screen.
+ * It is a **diagnostic rather than a product behaviour**, on the ambient screen only (the companion
+ * is home by default). Touch has worked on the measured unit since 2026-09-25 with `pulse_touch.cpp`
+ * mapping raw x and y straight through. A different unit can be checked in ten seconds: touch the
+ * top-left corner and the footer should say a small x and a small y. If the numbers are mirrored or
+ * transposed, `mapX`/`mapY` is the one function to change, and the numbers are on the screen.
  *
  * It goes through LVGL's event system rather than reading `pulse_touch::read()` a second time from
  * `loop()`, which matters: what this reports is the coordinate **LVGL resolved and dispatched**, not
@@ -619,8 +628,7 @@ static void on_touch(lv_event_t *event) {
  * worth printing next to a number — and `pulse_feed_view::compose` sets it.
  *
  * What survives here is the calibration readout: a touch replaces that line with its own coordinate
- * briefly, because the open question about this board is still whether the CST820 ever answers at
- * all, and the person who can close it is holding the unit. It is rewritten every pass rather than
+ * briefly, so a new unit's orientation can be read off the glass. It is rewritten every pass rather than
  * once, because `refresh_feed` runs twice a second and re-applies the screen underneath it.
  *
  * Before the feed existed this also counted up from boot, so that placeholder figures could never be
@@ -680,10 +688,45 @@ static void banner(void) {
                   (unsigned)monitor.total_size, (unsigned)monitor.free_size,
                   (unsigned)monitor.used_pct, (unsigned)monitor.frag_pct);
   }
+  Serial.printf("anchor-pulse-lvgl: %s\n", pulse_imu::describe());
+  Serial.printf("anchor-pulse-lvgl: %s\n", pulse_audio::describe());
+  Serial.printf("anchor-pulse-lvgl: %s\n", pulse_charm::describe());
   Serial.printf("anchor-pulse-lvgl: tearing activity %d/150ms (34-36 is healthy on this panel)\n",
                 te_activity(150));
   Serial.printf("anchor-pulse-lvgl: waveshare esp32-s3-touch-amoled-1.8 v2\n");
   Serial.flush();
+}
+
+/* ------------------------------------------------------------------------- the charm's hands --- */
+
+/* `pulse_charm` decides; these two act. The brightness waits for the first whole frame like the
+ * boot path does, so a dim request during boot does not light a half-drawn panel. */
+static void charm_brightness(uint8_t percent) {
+  brightness_percent = percent;
+  if (presented) set_backlight(percent);
+}
+
+/*
+ * Off is the CO5300's display-off and sleep-in, not only brightness zero: a sleeping panel draws far
+ * less than a lit black one (by the datasheet's account; not measured on this board). LVGL stops
+ * rendering while it is off, because drawing frames into a panel nobody can see is the CPU doing
+ * work for nothing, and on the way back the whole screen is redrawn once. Both directions block for
+ * the controller's 240 ms of sleep timing, which happens behind a dark panel.
+ */
+static void charm_panel(bool on) {
+  if (!panel_ready || display == nullptr) return;
+  lv_timer_t *refresh = lv_display_get_refr_timer(display);
+  if (on) {
+    panel->displayOn();
+    lv_display_enable_invalidation(display, true);
+    lv_obj_invalidate(lv_screen_active());
+    lv_obj_invalidate(lv_layer_top());
+    if (refresh != nullptr) lv_timer_resume(refresh);
+  } else {
+    if (refresh != nullptr) lv_timer_pause(refresh);
+    lv_display_enable_invalidation(display, false);
+    panel->displayOff();
+  }
 }
 
 /* ---------------------------------------------------------------------------------- boot ------- */
@@ -751,6 +794,7 @@ void setup() {
   }
 
   lv_init();
+  grow_lvgl_pool();
   lv_tick_set_cb(lv_tick_from_millis);
 
   display = lv_display_create(PANEL_WIDTH, PANEL_HEIGHT);
@@ -800,8 +844,8 @@ void setup() {
   lv_indev_set_read_cb(pointer, touch_read_cb);
   lv_indev_set_display(pointer, display);
   /* LVGL reads an indev on its own timer, which defaults to the 33 ms refresh period. A finger down
-   * is noticed on average half a period late, so read it every 15 ms: five single-register I2C reads
-   * at 400 kHz, well under a millisecond each time. */
+   * is noticed on average half a period late, so read it every 15 ms: one five-byte burst, or five
+   * single-register reads if this unit's controller did not pass the burst check in `pulse_touch`. */
   lv_timer_set_period(lv_indev_get_read_timer(pointer), TOUCH_READ_MS);
 
   booted_at_ms = millis();
@@ -834,6 +878,15 @@ void setup() {
   pulse_ui::attachPowerGesture(pulse_power::powerOff);
 
   /*
+   * The desk charm: idle dimming and sleep, the IMU, chirps. After `pulse_touch::begin()` because the
+   * IMU and the codec are on the same `Wire` bus it brings up. See `pulse_charm.h`.
+   */
+  pulse_charm::Hooks charm;
+  charm.brightness = charm_brightness;
+  charm.panel = charm_panel;
+  pulse_charm::begin(charm);
+
+  /*
    * Wi-Fi setup, which owns its own screen and takes over when it needs to.
    *
    * After `pulse_ui::build`, because `attachOpenGesture` needs a surface to attach to and the
@@ -848,7 +901,9 @@ void setup() {
   pulse_wifi::begin();
   pulse_explore::begin(pulse_wifi::open);
   pulse_ui::onExplore(pulse_explore::open);
-  pulse_companion::begin(pulse_explore::open, pulse_wifi::open);
+  pulse_fidget::begin();
+  pulse_example::begin();
+  pulse_companion::begin(pulse_explore::open, pulse_wifi::open, pulse_fidget::open);
   pulse_settings::begin(pulse_wifi::open);
   /* A face is offered once, after the first network joins, and never again once one is chosen. */
   pulse_wifi::afterJoin([] {
@@ -893,6 +948,7 @@ void loop() {
    * comes from the board rather than from the network. */
   pulse_power::tick();
   pulse_ui::setBattery(pulse_power::state());
+  pulse_charm::tick(millis(), pulse_power::state());
 
   feed::tick(pulse_wifi::configured(), pulse_wifi::connected(), pulse_wifi::active(),
              pulse_wifi::revision());

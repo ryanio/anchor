@@ -189,6 +189,21 @@ inline const lv_font_t *display() { return &lv_font_montserrat_48; } /* a keypad
 lv_color_t hex(uint32_t rgb);
 
 /*
+ * Write a label only when its words change, and say whether they did.
+ *
+ * `lv_label_set_text` invalidates the label every time it is called, whatever it is handed, and an
+ * invalidated label is a refresh: a render into the draw buffer and a blit to the panel. Called from
+ * a 500 ms beat with the same string, that is a panel that never goes idle — which is what the
+ * battery chip, Explore and the companion's caption were doing. Compare first; it costs a `strcmp`.
+ */
+bool setTextIfChanged(lv_obj_t *label, const char *text);
+
+/* The same rule for the two other things a refresh beat touches: a flag and a style colour. Both
+ * LVGL setters invalidate unconditionally. */
+void showIfChanged(lv_obj_t *obj, bool show);
+void setTextColourIfChanged(lv_obj_t *label, uint32_t rgb);
+
+/*
  * A label that does not move when its text does.
  *
  * `lv_label` sizes itself to its content by default, so a right-aligned value would re-anchor every
@@ -445,6 +460,15 @@ struct BatteryCopy {
 	 * a number nobody can check is worse than a number that says it is approximate. */
 	bool estimated = false;
 };
+
+/* Whether two copies would draw the same chip. The voltage only shows when there is no percentage,
+ * and then to 10 mV, so a reading that wobbles by a millivolt every five seconds is not a change. */
+inline bool sameBattery(const BatteryCopy &a, const BatteryCopy &b)
+{
+	return a.show == b.show && a.percent == b.percent && a.charging == b.charging && a.usb == b.usb &&
+	       a.estimated == b.estimated &&
+	       (a.percent >= 0 || a.millivolts / 10u == b.millivolts / 10u);
+}
 
 BatteryView buildBattery(lv_obj_t *parent, int32_t x, int32_t y);
 void applyBattery(const BatteryView &view, const BatteryCopy &copy);

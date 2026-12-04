@@ -42,6 +42,8 @@
 #include "src/widgets/buttonmatrix/lv_buttonmatrix_private.h"
 
 #include "pulse_companion.h"
+#include "pulse_example.h"
+#include "pulse_fidget.h"
 #include "pulse_power.h"
 #include "pulse_settings.h"
 #include "pulse_ui.h"
@@ -68,6 +70,10 @@ struct Step {
   /* 0 is `pulse_touch_sim.cpp`'s default tap. Anything else is a hold, which is how a gesture
    * defined by duration — `pulse_wifi`'s 1.4 s way back into setup — gets driven at all. */
   uint32_t hold_ms = 0;
+  /* `--drag`: the finger moves from (x, y) to (x2, y2) over `hold_ms`. */
+  bool drag = false;
+  int16_t x2 = 0;
+  int16_t y2 = 0;
   /* `type:TEXT` in `--taps`: put TEXT in the visible text field, as if it had been keyed in. The
    * keypad's own taps are covered by the keypad scenarios; this is for flows that start after it. */
   std::string type;
@@ -262,9 +268,10 @@ void offGlass(lv_obj_t *obj, lv_area_t viewport, std::vector<std::string> &found
 
 void describe() {
   Arduino_CO5300 *panel = simPanel();
-  printf("  panel %dx%d  brightness %u/255%s\n", (int)panel->simWidth(), (int)panel->simHeight(),
+  printf("  panel %dx%d  brightness %u/255%s%s\n", (int)panel->simWidth(), (int)panel->simHeight(),
          (unsigned)panel->simBrightness(),
-         panel->simBrightness() == 0 ? "  (dark: nothing is visible on the glass)" : "");
+         panel->simBrightness() == 0 ? "  (dark: nothing is visible on the glass)" : "",
+         panel->simDisplayOn() ? "" : "  (display off, asleep)");
   lv_obj_t *screen = lv_screen_active();
   if (screen != nullptr) describeTree(screen, 0, screen);
 }
@@ -397,6 +404,44 @@ void parseBattery(const char *spec) {
   Wire.simSetPmu(pmu);
 }
 
+/*
+ * `--imu "0:0,0,1000 3000:shake 4500:0,0,-1000"` — a timeline for the scripted QMI8658, in milli-g in
+ * the chip's own axes. Each step holds from its time until the next. `shake` swings z sharply around
+ * the pose before it. Registers, not silicon; see `sim/include/Wire.h`.
+ */
+void parseImu(const char *spec) {
+  std::vector<SimImuStep> steps;
+  std::string text(spec);
+  size_t at = 0;
+  while (at < text.size()) {
+    while (at < text.size() && text[at] == ' ') at++;
+    if (at >= text.size()) break;
+    const size_t end = text.find(' ', at);
+    const std::string one = text.substr(at, end == std::string::npos ? std::string::npos : end - at);
+    SimImuStep step;
+    unsigned when = 0;
+    int x = 0;
+    int y = 0;
+    int z = 0;
+    char word[16] = {0};
+    if (sscanf(one.c_str(), "%u:%d,%d,%d", &when, &x, &y, &z) == 4) {
+      step.at = when;
+      step.x = (int16_t)x;
+      step.y = (int16_t)y;
+      step.z = (int16_t)z;
+      steps.push_back(step);
+    } else if (sscanf(one.c_str(), "%u:%15s", &when, word) == 2 && strcmp(word, "shake") == 0) {
+      if (!steps.empty()) step = steps.back();
+      step.at = when;
+      step.shake = true;
+      steps.push_back(step);
+    }
+    if (end == std::string::npos) break;
+    at = end + 1;
+  }
+  Wire.simSetImu(steps);
+}
+
 void usage() {
   printf(
       "anchor pulse LVGL simulator\n"
@@ -422,6 +467,13 @@ void usage() {
       "  --join-fail         every join fails, whatever was typed\n"
       "  --open-wifi         open Wi-Fi setup immediately, as the hold gesture would\n"
       "  --companion         open the companion screen after setup\n"
+      "  --fidget            open the fidget wheel after setup\n"
+      "  --example           open the template screen (pulse_example) after setup\n"
+      "  --drag X,Y,X2,Y2[,MS]  a finger that moves in a straight line, then lifts\n"
+      "  --imu \"MS:X,Y,Z MS:shake ...\"  a timeline for the scripted QMI8658, milli-g\n"
+      "  --plug-at MS        the USB cable goes in at MS (needs --battery for a PMU)\n"
+      "  --codec             an ES8311 answers at 0x18, so the chirp path configures it\n"
+      "  --expect-panel on|off  fail unless the panel ends awake or asleep\n"
       "  --allow-corners     report drawing past the rounded corners without failing\n"
       "  --no-psram          refuse the SPIRAM allocation, to exercise the smaller draw buffer\n"
       "  --quiet             do not print the boot banner\n"
@@ -445,6 +497,9 @@ int main(int argc, char **argv) {
   bool open_faces = false;
   const char *face_name = nullptr;
   bool power_wired = false;
+  bool open_fidget = false;
+  bool open_example = false;
+  std::string expected_panel;
 
   for (int i = 1; i < argc; i++) {
     const bool more = i + 1 < argc;
@@ -468,6 +523,36 @@ int main(int argc, char **argv) {
         step.hold_ms = ms;
         script.push_back(step);
       }
+    } else if (strcmp(arg, "--drag") == 0 && more) {
+      int x = 0;
+      int y = 0;
+      int x2 = 0;
+      int y2 = 0;
+      unsigned ms = 120;
+      if (sscanf(argv[++i], "%d,%d,%d,%d,%u", &x, &y, &x2, &y2, &ms) >= 4) {
+        Step step;
+        step.touch = true;
+        step.drag = true;
+        step.x = (int16_t)x;
+        step.y = (int16_t)y;
+        step.x2 = (int16_t)x2;
+        step.y2 = (int16_t)y2;
+        step.hold_ms = ms;
+        script.push_back(step);
+      }
+    } else if (strcmp(arg, "--imu") == 0 && more) {
+      parseImu(argv[++i]);
+    } else if (strcmp(arg, "--plug-at") == 0 && more) {
+      Wire.simPlugAt((uint32_t)strtoul(argv[++i], nullptr, 10));
+      power_wired = true;
+    } else if (strcmp(arg, "--codec") == 0) {
+      Wire.simSetCodec(true);
+    } else if (strcmp(arg, "--fidget") == 0) {
+      open_fidget = true;
+    } else if (strcmp(arg, "--example") == 0) {
+      open_example = true;
+    } else if (strcmp(arg, "--expect-panel") == 0 && more) {
+      expected_panel = argv[++i];
     } else if (strcmp(arg, "--then-feed") == 0 && more) {
       Step step;
       step.feed = argv[++i];
@@ -581,6 +666,8 @@ int main(int argc, char **argv) {
   if (open_companion) pulse_companion::open();
   if (open_settings) pulse_settings::openSettings();
   if (open_faces) pulse_settings::openFacePicker(true);
+  if (open_fidget) pulse_fidget::open();
+  if (open_example) pulse_example::open();
   if (power_wired) printf("sim: %s\n", pulse_power::describe());
 
   if (!quiet) {
@@ -610,9 +697,15 @@ int main(int argc, char **argv) {
           printf("  type \"%s\"%s\n", step.type.c_str(), field == nullptr ? " (no field showing)" : "");
           if (field != nullptr) lv_textarea_set_text(field, step.type.c_str());
         } else if (step.touch) {
-          printf("  touch (%d,%d)%s", (int)step.x, (int)step.y, step.hold_ms == 0 ? "\n" : "");
-          if (step.hold_ms != 0) printf(" held %ums\n", (unsigned)step.hold_ms);
-          pulse_touch::simQueuePress(step.x, step.y, step.hold_ms);
+          if (step.drag) {
+            printf("  drag (%d,%d) to (%d,%d) over %ums\n", (int)step.x, (int)step.y, (int)step.x2,
+                   (int)step.y2, (unsigned)step.hold_ms);
+            pulse_touch::simQueueDrag(step.x, step.y, step.x2, step.y2, step.hold_ms);
+          } else {
+            printf("  touch (%d,%d)%s", (int)step.x, (int)step.y, step.hold_ms == 0 ? "\n" : "");
+            if (step.hold_ms != 0) printf(" held %ums\n", (unsigned)step.hold_ms);
+            pulse_touch::simQueuePress(step.x, step.y, step.hold_ms);
+          }
         } else {
           printf("  wait\n");
         }
@@ -689,6 +782,13 @@ int main(int argc, char **argv) {
   for (const auto &expected : expectedSerial) {
     if (after_boot.find(expected) == std::string::npos) {
       fprintf(stderr, "sim: expected serial output missing: %s\n", expected.c_str());
+      return 1;
+    }
+  }
+  if (!expected_panel.empty()) {
+    const bool on = simPanel()->simDisplayOn();
+    if ((expected_panel == "on") != on) {
+      fprintf(stderr, "sim: expected the panel %s, it is %s\n", expected_panel.c_str(), on ? "on" : "off");
       return 1;
     }
   }

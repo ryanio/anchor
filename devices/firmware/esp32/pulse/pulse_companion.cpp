@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "pulse_audio.h"
 #include "pulse_design.h"
 #include "pulse_face.h"
 #include "pulse_settings.h"
@@ -35,6 +36,7 @@ constexpr int32_t CORNER_BUTTON_Y = 24;
 constexpr int32_t CORNER_BUTTON_H = 44;
 constexpr int32_t EXPLORE_W = 108;
 constexpr int32_t SETTINGS_W = 52;
+constexpr int32_t SPIN_W = 84;
 
 /* --------------------------------------------------------------------------------------- state -- */
 
@@ -51,6 +53,7 @@ lv_timer_t *delight = nullptr;
 
 Action exploreAction = nullptr;
 Action wifiAction = nullptr;
+Action fidgetAction = nullptr;
 
 pulse_face::Style style = pulse_face::Style::Halo;
 Pose pose;
@@ -59,6 +62,10 @@ bool drawnOnce = false;
 size_t lineIndex = 0;
 int32_t breatheY = 0;
 int32_t bounceY = 0;
+int32_t driftX = 0; /* the AMOLED drift; see `drift()` */
+int32_t driftY = 0;
+/* While a reaction is playing it owns the caption, and `update` leaves the words alone. */
+bool reacting = false;
 bool populated = false; /* whether the screen's children exist; see `depopulate` */
 
 /* Copies of what `update` was handed. The feed's strings live only for the call, and a tap needs to
@@ -94,7 +101,13 @@ void repaint()
 
 void place()
 {
-	if (face != nullptr) lv_obj_set_y(face, FACE_Y + breatheY + bounceY);
+	if (face != nullptr) lv_obj_set_pos(face, FACE_X + driftX, FACE_Y + breatheY + bounceY + driftY);
+}
+
+void placeWords()
+{
+	if (head != nullptr) lv_obj_set_pos(head, INSET + driftX, HEAD_Y + driftY);
+	if (sub != nullptr) lv_obj_set_pos(sub, INSET + driftX, SUB_Y + driftY);
 }
 
 /* Every mood that the eyes can close in blinks; a blink runs the pose's `blink` up and back. */
@@ -117,13 +130,28 @@ void setLook(void *, int32_t value)
 
 /*
  * A slow cycle every face may use: Halo's glow breathes on it, Visor sweeps its glass and blinks a
- * lost LED. Most moods need only a few frames of it a second, so it repaints on every sixteenth step
- * unless the mood is one that sweeps.
+ * lost LED. Moods that sweep repaint on every step; the rest need only a few frames a second.
+ *
+ * Those few frames are counted in time, not in phase values. This used to repaint when the phase
+ * landed on an exact multiple of 16, but the animation advances the phase by whatever the frame
+ * interval works out to (three or four steps at ~30 fps over 2.4 s), so a multiple of 16 was hit on
+ * some passes of the cycle and skipped on others: the glow moved in uneven lurches. A 125 ms bucket
+ * gives eight even steps a second whatever the frame rate is.
  */
+constexpr uint32_t PHASE_REPAINT_MS = 125;
+uint32_t phaseBucket = 0;
+
 void setPhase(void *, int32_t value)
 {
 	pose.phase = (uint8_t)value;
-	if (pose.mood == Mood::Curious || pose.mood == Mood::Lost || (value & 15) == 0) repaint();
+	if (pose.mood == Mood::Curious || pose.mood == Mood::Lost) {
+		repaint();
+		return;
+	}
+	const uint32_t bucket = lv_tick_get() / PHASE_REPAINT_MS;
+	if (bucket == phaseBucket) return;
+	phaseBucket = bucket;
+	repaint();
 }
 
 void setBreathe(void *, int32_t value)
@@ -223,8 +251,9 @@ void say()
 		*split = '\0';
 		second = split + 1;
 	}
-	lv_label_set_text(head, text);
-	lv_label_set_text(sub, second);
+	/* Every feed refresh lands here, twice a second, mostly with the same words. */
+	setTextIfChanged(head, text);
+	setTextIfChanged(sub, second);
 }
 
 /* -------------------------------------------------------------------------------------- touches -- */
@@ -233,7 +262,24 @@ void say()
 void endDelight(lv_timer_t *)
 {
 	delight = nullptr;
-	if (populated) express(moodFor(stored.inputs));
+	if (!populated) return;
+	if (reacting) {
+		reacting = false;
+		thinking(nullptr);
+		lookAround(false);
+		say();
+	}
+	express(moodFor(stored.inputs));
+}
+
+/* Play the happy face for `ms`, then go back to the readings' mood. */
+void delightFor(Mood mood, uint32_t ms)
+{
+	express(mood);
+	drawnOnce = false; /* so the next update restores the real mood even if it matches */
+	if (delight != nullptr) lv_timer_delete(delight);
+	delight = lv_timer_create(endDelight, ms, nullptr);
+	lv_timer_set_repeat_count(delight, 1);
 }
 
 void hop(int32_t height)
@@ -255,14 +301,12 @@ void onTap(lv_event_t *)
 		wifiAction();
 		return;
 	}
+	reacting = false;
 	lineIndex++;
 	say();
-	express(Mood::Happy);
-	drawnOnce = false; /* so the next update restores the real mood even if it matches */
-	if (delight != nullptr) lv_timer_delete(delight);
-	delight = lv_timer_create(endDelight, 900, nullptr);
-	lv_timer_set_repeat_count(delight, 1);
+	delightFor(Mood::Happy, 900);
 	hop(BOUNCE);
+	pulse_audio::play(pulse_audio::Chirp::Tap);
 }
 
 /* A happy companion hops now and then without being asked. */
@@ -281,14 +325,20 @@ void onSettings(lv_event_t *)
 	pulse_settings::openSettings();
 }
 
+void onFidget(lv_event_t *)
+{
+	if (fidgetAction != nullptr) fidgetAction();
+}
+
 }  // namespace
 
 /* ---------------------------------------------------------------------------------------- build -- */
 
-void begin(Action openExplore, Action openWifi)
+void begin(Action openExplore, Action openWifi, Action openFidget)
 {
 	exploreAction = openExplore;
 	wifiAction = openWifi;
+	fidgetAction = openFidget;
 }
 
 namespace {
@@ -316,6 +366,7 @@ void depopulate()
 	lv_obj_clean(stage);
 	face = thought = head = sub = nullptr;
 	populated = false;
+	reacting = false;
 }
 
 void populate();
@@ -386,6 +437,7 @@ void populate()
 	                LV_TEXT_ALIGN_CENTER);
 	lv_label_set_long_mode(head, LV_LABEL_LONG_DOT);
 	lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
+	placeWords();
 
 	lv_obj_t *explore = makeButton(stage, PANEL_W - INSET - EXPLORE_W, CORNER_BUTTON_Y, EXPLORE_W,
 	                               CORNER_BUTTON_H, "Explore", type::label());
@@ -393,6 +445,12 @@ void populate()
 	lv_obj_t *settings = makeButton(stage, INSET, CORNER_BUTTON_Y, SETTINGS_W, CORNER_BUTTON_H,
 	                                LV_SYMBOL_SETTINGS, type::label());
 	lv_obj_add_event_cb(settings, onSettings, LV_EVENT_CLICKED, nullptr);
+	/* The fidget wheel, bottom left, mirroring the battery chip bottom right. */
+	if (fidgetAction != nullptr) {
+		lv_obj_t *spin = makeButton(stage, space::md + space::lg, PANEL_H - INSET - BATTERY_H, SPIN_W,
+		                            BATTERY_H, "Spin", type::label());
+		lv_obj_add_event_cb(spin, onFidget, LV_EVENT_CLICKED, nullptr);
+	}
 
 	/* Breathing, forever, eased at both ends so it never looks like a stutter. */
 	lv_anim_t breathe;
@@ -416,6 +474,7 @@ void populate()
 	lv_anim_start(&phase);
 
 	breatheY = bounceY = 0;
+	place();
 	drawnOnce = false;
 	express(moodFor(stored.inputs));
 	say();
@@ -452,15 +511,69 @@ void update(const Inputs &in)
 	stored.inputs.topChange = keep(stored.topChange, in.topChange);
 	stored.inputs.age = keep(stored.age, in.age);
 
-	if (!populated) return;
+	if (!populated || reacting) return;
 	const Mood next = moodFor(stored.inputs);
-	if (!drawnOnce || next != drawn) express(next);
+	if (delight == nullptr && (!drawnOnce || next != drawn)) express(next);
 	say();
 }
 
 Mood mood()
 {
 	return drawn;
+}
+
+void react(Reaction reaction)
+{
+	if (!showing()) return;
+	switch (reaction) {
+		case Reaction::Hop:
+			delightFor(Mood::Happy, 900);
+			hop(BOUNCE);
+			break;
+		case Reaction::Tumble: {
+			reacting = true;
+			setTextIfChanged(head, "Whoa!");
+			setTextIfChanged(sub, "Which way is up?");
+			delightFor(Mood::Worried, 1800);
+			/* A drop that bounces on landing, then the eyes roll while it gets its bearings. */
+			lv_anim_t fall;
+			lv_anim_init(&fall);
+			lv_anim_set_var(&fall, &bounceY);
+			lv_anim_set_exec_cb(&fall, setBounce);
+			lv_anim_set_values(&fall, -BOUNCE * 2, 0);
+			lv_anim_set_duration(&fall, 700);
+			lv_anim_set_path_cb(&fall, lv_anim_path_bounce);
+			lv_anim_start(&fall);
+			lv_anim_delete(&pose, setLook);
+			lv_anim_t roll;
+			lv_anim_init(&roll);
+			lv_anim_set_var(&roll, &pose);
+			lv_anim_set_exec_cb(&roll, setLook);
+			lv_anim_set_values(&roll, -LOOK, LOOK);
+			lv_anim_set_duration(&roll, 180);
+			lv_anim_set_playback_duration(&roll, 180);
+			lv_anim_set_repeat_count(&roll, 4);
+			lv_anim_start(&roll);
+			break;
+		}
+		case Reaction::Charge:
+			reacting = true;
+			setTextIfChanged(head, "Ooh, power!");
+			setTextIfChanged(sub, "Charging. Thank you.");
+			delightFor(Mood::Happy, 2600);
+			thinking(LV_SYMBOL_CHARGE);
+			hop(BOUNCE);
+			break;
+	}
+}
+
+void drift(int8_t dx, int8_t dy)
+{
+	driftX = dx;
+	driftY = dy;
+	if (!populated) return;
+	place();
+	placeWords();
 }
 
 }  // namespace pulse_companion
