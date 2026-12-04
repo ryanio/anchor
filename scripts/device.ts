@@ -1,8 +1,20 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   bootstrapNativeArduinoCtags,
@@ -22,7 +34,13 @@ export interface Toolchain {
   schemaVersion: number;
   tools: {
     nodeMajor: number;
-    arduinoCli: { version: string; linuxX64Sha256: string };
+    arduinoCli: {
+      version: string;
+      linuxX64Sha256: string;
+      linuxArm64Sha256: string;
+      macosArm64Sha256: string;
+      macosX64Sha256: string;
+    };
     platformioCore: string;
     nativeArduinoCtags: { repository: string; commit: string; version: string };
   };
@@ -183,7 +201,102 @@ function executable(root: string, envName: string, localCandidates: string[], fa
   return fallback;
 }
 
-function tools(root: string): { arduino: string; pio: string } {
+/** Where `bootstrap` creates PlatformIO, and where every command looks first. */
+export const PLATFORMIO_VENV = ".cache/device/platformio/venv";
+/** An older layout some checkouts still have. Used when healthy, never created. */
+const LEGACY_PLATFORMIO_VENV = ".cache/tools/pio-venv";
+
+/**
+ * Why a virtual environment cannot run, or undefined when its interpreter is there. A venv's
+ * `bin/python` is a symlink to the Python that created it, so when Homebrew removes that Python on
+ * an upgrade every script in the venv fails to exec, and the error names the script ("pio") rather
+ * than the interpreter that is actually missing.
+ */
+export function brokenVenvReason(venv: string): string | undefined {
+  const python = join(venv, "bin", "python");
+  try {
+    lstatSync(python);
+  } catch {
+    return `${python} is missing`;
+  }
+  if (existsSync(python)) return undefined;
+  const config = join(venv, "pyvenv.cfg");
+  const home = existsSync(config) ? /^home\s*=\s*(.+)$/m.exec(readFileSync(config, "utf8"))?.[1]?.trim() : "";
+  return `its interpreter${home ? ` in ${home}` : ""} no longer exists (a Homebrew upgrade removes old Pythons)`;
+}
+
+function onPath(name: string): string | undefined {
+  for (const directory of (process.env.PATH ?? "").split(delimiter)) {
+    if (!directory) continue;
+    const path = join(directory, name);
+    try {
+      if (statSync(path).isFile()) return path;
+    } catch {
+      // not in this directory
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Pythons PlatformIO 6.2.0 is known to run on, then whatever python3 is. 3.15 is unproven with
+ * it, so a named older version wins over a newer default.
+ */
+const PYTHON_CANDIDATES = ["python3.12", "python3.13", "python3.11", "python3.10", "python3"];
+
+function choosePython(): string | undefined {
+  const override = process.env.ANCHOR_PYTHON;
+  if (override) return override;
+  for (const name of PYTHON_CANDIDATES) {
+    const path = onPath(name);
+    if (path) return path;
+  }
+  return undefined;
+}
+
+function platformioRebuildCommand(manifest: Toolchain, python: string): string {
+  return [
+    `rm -rf ${PLATFORMIO_VENV}`,
+    `${python} -m venv ${PLATFORMIO_VENV}`,
+    `${PLATFORMIO_VENV}/bin/pip install "platformio==${manifest.tools.platformioCore}"`,
+  ].join(" && ");
+}
+
+/** The PlatformIO to run: an override, a healthy local venv, then `pio` on PATH. */
+export function findPlatformio(root: string, manifest: Toolchain): string {
+  const override = process.env.ANCHOR_PIO;
+  if (override) return override;
+  const broken: string[] = [];
+  for (const venv of [PLATFORMIO_VENV, LEGACY_PLATFORMIO_VENV]) {
+    if (!existsSync(join(root, venv))) continue;
+    const reason = brokenVenvReason(join(root, venv));
+    const pio = join(root, venv, "bin", "pio");
+    if (!reason && existsSync(pio)) return pio;
+    if (reason) broken.push(`${venv}: ${reason}`);
+  }
+  const global = onPath("pio");
+  if (global) return global;
+  if (broken.length > 0) {
+    const python = choosePython();
+    throw new Error(
+      [
+        `PlatformIO cannot run. ${broken.join("; ")}.`,
+        "Recreate it with:",
+        "  node scripts/device.ts bootstrap cardputer",
+        "or by hand:",
+        `  ${platformioRebuildCommand(manifest, python ? (python.split("/").at(-1) as string) : "python3.12")}`,
+        ...(python ? [] : ["No Python found: brew install python@3.12 (macOS) or install python3 (Linux)."]),
+      ].join("\n"),
+    );
+  }
+  return "pio";
+}
+
+// `pio` is resolved on access, so an ESP32-only command never fails over a broken PlatformIO venv.
+function tools(
+  root: string,
+  manifest = loadToolchain(root),
+): { readonly arduino: string; readonly pio: string } {
   return {
     arduino: executable(
       root,
@@ -191,13 +304,111 @@ function tools(root: string): { arduino: string; pio: string } {
       [".cache/device/bin/arduino-cli", ".cache/tools/bin/arduino-cli"],
       "arduino-cli",
     ),
-    pio: executable(
-      root,
-      "ANCHOR_PIO",
-      [".cache/device/platformio/venv/bin/pio", ".cache/tools/pio-venv/bin/pio"],
-      "pio",
-    ),
+    get pio() {
+      return findPlatformio(root, manifest);
+    },
   };
+}
+
+/**
+ * Create PlatformIO Core in its isolated venv unless a working copy of the pinned version is already
+ * there or one was named with ANCHOR_PIO. A venv whose interpreter vanished is rebuilt in place.
+ */
+function ensurePlatformio(root: string, manifest: Toolchain, runner: CommandRunner): void {
+  if (process.env.ANCHOR_PIO) return;
+  const venv = join(root, PLATFORMIO_VENV);
+  const pio = join(venv, "bin", "pio");
+  if (existsSync(venv) && !brokenVenvReason(venv) && existsSync(pio)) {
+    try {
+      if (runner.run(pio, ["--version"], { quiet: true }).includes(manifest.tools.platformioCore)) return;
+    } catch {
+      // unrunnable: rebuild below
+    }
+  }
+  const python = choosePython();
+  if (!python) {
+    throw new Error(
+      "PlatformIO needs Python 3 with venv: brew install python@3.12 (macOS), or install python3 and its venv module (Linux).",
+    );
+  }
+  const version = runner.run(python, ["--version"], { quiet: true }).trim();
+  console.log(`Creating PlatformIO ${manifest.tools.platformioCore} in ${PLATFORMIO_VENV} with ${version}`);
+  if (!/Python 3\.1[0-3]\./.test(version)) {
+    console.warn(
+      `warning: PlatformIO ${manifest.tools.platformioCore} is proven here on Python 3.10 to 3.13, not ${version}. ` +
+        "If the install or a build fails, set ANCHOR_PYTHON to another interpreter and bootstrap again.",
+    );
+  }
+  mkdirSync(dirname(venv), { recursive: true });
+  runner.run(python, ["-m", "venv", "--clear", venv]);
+  runner.run(join(venv, "bin", "pip"), [
+    "install",
+    "--disable-pip-version-check",
+    `platformio==${manifest.tools.platformioCore}`,
+  ]);
+}
+
+export function arduinoCliRelease(
+  manifest: Toolchain,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): { url: string; sha256: string } | undefined {
+  const { version, linuxX64Sha256, linuxArm64Sha256, macosArm64Sha256, macosX64Sha256 } =
+    manifest.tools.arduinoCli;
+  const builds: Record<string, [string, string]> = {
+    "linux-x64": ["Linux_64bit", linuxX64Sha256],
+    "linux-arm64": ["Linux_ARM64", linuxArm64Sha256],
+    "darwin-arm64": ["macOS_ARM64", macosArm64Sha256],
+    "darwin-x64": ["macOS_64bit", macosX64Sha256],
+  };
+  const build = builds[`${platform}-${arch}`];
+  if (!build) return undefined;
+  return {
+    url: `https://github.com/arduino/arduino-cli/releases/download/v${version}/arduino-cli_${version}_${build[0]}.tar.gz`,
+    sha256: build[1],
+  };
+}
+
+/**
+ * Download the pinned Arduino CLI to .cache/device/bin when no copy of that version is configured,
+ * checked against the checksum recorded in devices/toolchain.json before it is unpacked.
+ */
+function ensureArduinoCli(root: string, manifest: Toolchain, runner: CommandRunner): void {
+  if (process.env.ANCHOR_ARDUINO_CLI) return;
+  try {
+    const current = tools(root, manifest).arduino;
+    if (runner.run(current, ["version"], { quiet: true }).includes(manifest.tools.arduinoCli.version)) return;
+  } catch {
+    // absent or unrunnable: install below
+  }
+  const release = arduinoCliRelease(manifest);
+  if (!release) {
+    throw new Error(
+      `No pinned Arduino CLI build for ${process.platform}-${process.arch}. Install ${manifest.tools.arduinoCli.version} and set ANCHOR_ARDUINO_CLI.`,
+    );
+  }
+  const bin = join(root, ".cache", "device", "bin");
+  mkdirSync(bin, { recursive: true });
+  const scratch = mkdtempSync(join(tmpdir(), "anchor-arduino-cli-"));
+  try {
+    const archive = join(scratch, "arduino-cli.tar.gz");
+    runner.run("curl", [
+      "--fail",
+      "--location",
+      "--silent",
+      "--show-error",
+      release.url,
+      "--output",
+      archive,
+    ]);
+    const actual = createHash("sha256").update(readFileSync(archive)).digest("hex");
+    if (actual !== release.sha256) {
+      throw new Error(`Arduino CLI download has sha256 ${actual}, expected ${release.sha256}; not installed`);
+    }
+    runner.run("tar", ["-xzf", archive, "-C", bin, "arduino-cli"]);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 function requireOutput(output: string, expected: string, description: string): void {
@@ -1032,6 +1243,10 @@ export function execute(
   mkdirSync(paths.cache, { recursive: true });
 
   forEachTarget(target, (selected) => {
+    if (command === "bootstrap") {
+      if (selected === "cardputer") ensurePlatformio(root, manifest, runner);
+      else ensureArduinoCli(root, manifest, runner);
+    }
     if (selected === "cardputer") verifyPlatformioTool(root, paths, manifest, runner);
     else verifyArduinoTool(root, manifest, runner);
     if (command === "bootstrap") {
