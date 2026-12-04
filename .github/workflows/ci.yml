@@ -247,3 +247,18 @@ jobs:
         env:
           CI: 'true'
         run: node scripts/device.ts build ${{ matrix.target }}
+
+      # One whole-unit image per target, groundwork for a browser flasher. The build above refused
+      # local credentials and deleted its placeholder compile; `image` checks both again.
+      - name: Merge a keyless flashable image
+        if: steps.firmware-changes.outputs.run == 'true'
+        run: node scripts/device.ts image ${{ matrix.target }}
+
+      - name: Upload the flashable image
+        if: steps.firmware-changes.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware-${{ matrix.target }}
+          path: .cache/device/build/flash/${{ matrix.target }}-full.bin
+          if-no-files-found: error
+          retention-days: 30

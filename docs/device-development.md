@@ -199,6 +199,13 @@ a flashable image containing the placeholder. No real credential is needed for b
 `CI=true` refuses local firmware `secrets.h` files, because those would take precedence over the
 temporary header. Use a clean checkout for this check when your development tree has credentials.
 
+After a keyless build, `node scripts/device.ts image <target>` merges the bootloader, partition
+table, OTA selection and app into `.cache/device/build/flash/<target>-full.bin`, an image written
+from `0x0`. It refuses while a local `secrets.h` exists and deletes an image that contains the CI
+placeholder. CI runs it after each physical build and uploads the result as the `firmware-cardputer`
+or `firmware-esp32` workflow artifact, kept for 30 days. Those images are groundwork for a browser
+flasher; nothing publishes them yet.
+
 CI caches only downloaded dependencies. Board images and simulator results are rebuilt when firmware
 inputs change. Cardputer and ESP32 run as parallel jobs with separate dependency caches. A change
 inside one target selects that target; shared firmware, toolchain pins, device scripts, and build

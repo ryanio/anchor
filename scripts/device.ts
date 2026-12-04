@@ -34,14 +34,16 @@ import {
   fileSize,
   findEsptool,
   flashUnit,
+  fullImageSegments,
   normalizeMac,
   parseLsof,
+  parsePartitionTable,
   procHolders,
   selectPort,
   sha256,
 } from "./device-flash.ts";
 
-export const COMMANDS = ["doctor", "bootstrap", "build", "sim", "flash", "monitor"] as const;
+export const COMMANDS = ["doctor", "bootstrap", "build", "sim", "image", "flash", "monitor"] as const;
 export const TARGETS = ["cardputer", "esp32", "all"] as const;
 
 export type DeviceCommand = (typeof COMMANDS)[number];
@@ -115,7 +117,7 @@ const SENTINEL_API_KEY = "anchor-ci-compile-placeholder";
 
 function usage(): string {
   return [
-    "Usage: node scripts/device.ts <doctor|bootstrap|build|sim> <cardputer|esp32|all>",
+    "Usage: node scripts/device.ts <doctor|bootstrap|build|sim|image> <cardputer|esp32|all>",
     "       node scripts/device.ts flash <cardputer|esp32> [--port <path>] [--expect-mac <mac>] [--full] [--dry-run]",
     "       node scripts/device.ts monitor <cardputer|esp32> [--port <path>]",
     "",
@@ -124,6 +126,7 @@ function usage(): string {
     "  node scripts/device.ts build esp32",
     "  node scripts/device.ts flash cardputer       # build, check the attached unit, write the app",
     "  node scripts/device.ts monitor cardputer     # watch it boot",
+    "  node scripts/device.ts image esp32           # merge the last keyless build into one 0x0 image",
     "  CI=true node scripts/device.ts build all  # also compile-checks active API paths",
   ].join("\n");
 }
@@ -1480,6 +1483,35 @@ function flash(
   );
 }
 
+/**
+ * Merge the last build of `target` into one image that starts at 0x0, for a browser flasher or
+ * `esptool write-flash 0x0`. It must never carry a credential, so it refuses while a local
+ * secrets.h exists (the last build may have used it) and checks the CI placeholder is absent.
+ */
+function fullImage(
+  root: string,
+  paths: DevicePaths,
+  manifest: Toolchain,
+  target: FlashTarget,
+  runner: CommandRunner,
+): void {
+  const secrets = localSecretFiles(root, target);
+  if (secrets.length > 0) {
+    throw new Error(
+      `image publishes keyless firmware only; move ${secrets.join(", ")} aside, run build again, then image.`,
+    );
+  }
+  const images = builtImages(paths, manifest, target);
+  requireImages(images, true);
+  const segments = fullImageSegments(parsePartitionTable(readFileSync(images.partitions)), images);
+  esptoolIo(root, paths, manifest, target, runner).merge(images.merged, segments);
+  if (readFileSync(images.merged).includes(Buffer.from(SENTINEL_API_KEY))) {
+    rmSync(images.merged, { force: true });
+    throw new Error(`${images.merged} contained the CI placeholder key and was deleted`);
+  }
+  console.log(`image: ${images.merged} (${fileSize(images.merged)} bytes, sha256 ${sha256(images.merged)})`);
+}
+
 function monitor(
   root: string,
   paths: DevicePaths,
@@ -1523,6 +1555,10 @@ export function execute(
   const manifest = loadToolchain(root);
   mkdirSync(paths.cache, { recursive: true });
 
+  if (command === "image") {
+    forEachTarget(target, (selected) => fullImage(root, paths, manifest, selected, runner));
+    return;
+  }
   if (command === "flash" || command === "monitor") {
     if (target === "all") throw new Error(`${command} works on one unit at a time`);
     if (command === "flash") flash(root, paths, manifest, target, options, runner);
