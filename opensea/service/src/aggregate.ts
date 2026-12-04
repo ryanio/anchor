@@ -76,7 +76,17 @@ export async function fanOut<T>(
 
 // --- Decimal arithmetic ---------------------------------------------------------------------
 
-const DECIMAL = /^-?\d+(?:\.\d+)?$/;
+/**
+ * A decimal string, signed or not. OpenSea writes a gain with an explicit sign ("+57.79"), the same
+ * way the SDK passes it through, so a leading "+" is accepted and dropped by `plain`.
+ */
+const DECIMAL = /^[+-]?\d+(?:\.\d+)?$/;
+
+/** The decimal without surrounding space or a redundant leading "+". */
+function plain(value: string): string {
+  const trimmed = value.trim();
+  return trimmed.startsWith("+") ? trimmed.slice(1) : trimmed;
+}
 
 /**
  * Add decimal strings exactly, via BigInt at a common scale.
@@ -86,13 +96,15 @@ const DECIMAL = /^-?\d+(?:\.\d+)?$/;
  * disagrees with OpenSea" is indistinguishable from "the widget is broken".
  */
 export function sumDecimals(values: readonly (string | null | undefined)[]): string | null {
-  const usable = values.filter((v): v is string => typeof v === "string" && DECIMAL.test(v.trim()));
+  const usable = values
+    .filter((v): v is string => typeof v === "string" && DECIMAL.test(v.trim()))
+    .map(plain);
   if (usable.length === 0) return null;
 
   const scale = Math.max(...usable.map((v) => (v.split(".")[1] ?? "").length));
   let total = 0n;
   for (const value of usable) {
-    const [whole, frac = ""] = value.trim().split(".");
+    const [whole, frac = ""] = value.split(".");
     const negative = whole!.startsWith("-");
     const digits = `${whole!.replace("-", "")}${frac.padEnd(scale, "0")}`;
     total += (negative ? -1n : 1n) * BigInt(digits);
@@ -110,7 +122,7 @@ function pickDecimal(source: unknown, keys: readonly string[]): string | null {
   if (source === null || typeof source !== "object") return null;
   for (const key of keys) {
     const raw = (source as Record<string, unknown>)[key];
-    if (typeof raw === "string" && DECIMAL.test(raw.trim())) return raw.trim();
+    if (typeof raw === "string" && DECIMAL.test(raw.trim())) return plain(raw);
     if (typeof raw === "number" && Number.isFinite(raw)) return String(raw);
   }
   return null;

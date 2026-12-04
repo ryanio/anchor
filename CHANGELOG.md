@@ -706,6 +706,11 @@ answered without a `Content-Length`, and both firmwares refused any response tha
 size, so every trending fetch failed while the portfolio, which still sends one, kept working. A
 missing length is now accepted, and the size limit is enforced by counting bytes as they are read.
 
+The data service's combined portfolio keeps a day's gain. OpenSea writes a positive move with an
+explicit sign (`"pnl_absolute": "+57.79"`), and the service only accepted unsigned or negative
+decimals, so on an up day the combined P&L and its percentage came back empty while a down day
+worked. Found by checking the service against the same recorded response the handhelds read.
+
 ### Changed
 
 Anchor is a layered monorepo. `platform/` holds the hardware (flint for the Cardputer at
