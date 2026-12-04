@@ -26,14 +26,47 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("CLI parser", () => {
   test("accepts one known command and one known target", () => {
-    assert.deepEqual(parseCli(["build", "esp32"]), { command: "build", target: "esp32" });
-    assert.deepEqual(parseCli(["sim", "all"]), { command: "sim", target: "all" });
+    const none = { dryRun: false, full: false };
+    assert.deepEqual(parseCli(["build", "esp32"]), { command: "build", target: "esp32", options: none });
+    assert.deepEqual(parseCli(["sim", "all"]), { command: "sim", target: "all", options: none });
   });
 
   test("rejects missing, extra, and unknown arguments with usage", () => {
-    for (const args of [[], ["build"], ["flash", "esp32"], ["build", "cardputer", "extra"]]) {
-      assert.throws(() => parseCli(args), /Usage: node scripts\/device\.ts/);
+    for (const args of [
+      [],
+      ["build"],
+      ["upload", "esp32"],
+      ["build", "cardputer", "extra"],
+      ["build", "esp32", "--dry-run"],
+      ["flash", "esp32", "--force"],
+      ["flash", "esp32", "--port"],
+      ["monitor", "esp32", "--full"],
+    ]) {
+      assert.throws(() => parseCli(args), /Usage: node scripts\/device\.ts/, args.join(" "));
     }
+  });
+
+  test("flash and monitor take one unit and their own options", () => {
+    assert.deepEqual(
+      parseCli([
+        "flash",
+        "cardputer",
+        "--port",
+        "/dev/cu.usbmodem101",
+        "--expect-mac",
+        "10-20-BA-76-2E-80",
+        "--dry-run",
+      ]),
+      {
+        command: "flash",
+        target: "cardputer",
+        options: { port: "/dev/cu.usbmodem101", expectMac: "10:20:ba:76:2e:80", dryRun: true, full: false },
+      },
+    );
+    assert.equal(parseCli(["flash", "esp32", "--full"]).options.full, true);
+    assert.equal(parseCli(["monitor", "esp32", "--port", "/dev/ttyACM0"]).options.port, "/dev/ttyACM0");
+    assert.throws(() => parseCli(["flash", "all"]), /one unit at a time/);
+    assert.throws(() => parseCli(["flash", "esp32", "--expect-mac", "3a:d3:f0"]), /full MAC/);
   });
 });
 

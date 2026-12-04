@@ -22,8 +22,26 @@ import {
   needsNativeArduinoCtags,
   verifyNativeArduinoCtags,
 } from "./device-ctags.ts";
+import {
+  type BuiltImages,
+  candidatePorts,
+  type EsptoolDialect,
+  esptoolDialect,
+  esptoolWord,
+  type FlashIo,
+  type FlashOptions,
+  type FlashTarget,
+  fileSize,
+  findEsptool,
+  flashUnit,
+  normalizeMac,
+  parseLsof,
+  procHolders,
+  selectPort,
+  sha256,
+} from "./device-flash.ts";
 
-export const COMMANDS = ["doctor", "bootstrap", "build", "sim"] as const;
+export const COMMANDS = ["doctor", "bootstrap", "build", "sim", "flash", "monitor"] as const;
 export const TARGETS = ["cardputer", "esp32", "all"] as const;
 
 export type DeviceCommand = (typeof COMMANDS)[number];
@@ -83,6 +101,8 @@ interface RunOptions {
   env?: NodeJS.ProcessEnv;
   quiet?: boolean;
   timeoutMs?: number;
+  /** Hand the terminal to the command, for a serial monitor. Returns no output. */
+  interactive?: boolean;
 }
 
 export interface CommandRunner {
@@ -96,23 +116,53 @@ const SENTINEL_API_KEY = "anchor-ci-compile-placeholder";
 function usage(): string {
   return [
     "Usage: node scripts/device.ts <doctor|bootstrap|build|sim> <cardputer|esp32|all>",
+    "       node scripts/device.ts flash <cardputer|esp32> [--port <path>] [--expect-mac <mac>] [--full] [--dry-run]",
+    "       node scripts/device.ts monitor <cardputer|esp32> [--port <path>]",
     "",
     "Examples:",
     "  node scripts/device.ts bootstrap all",
     "  node scripts/device.ts build esp32",
+    "  node scripts/device.ts flash cardputer       # build, check the attached unit, write the app",
+    "  node scripts/device.ts monitor cardputer     # watch it boot",
     "  CI=true node scripts/device.ts build all  # also compile-checks active API paths",
   ].join("\n");
 }
 
-export function parseCli(args: string[]): { command: DeviceCommand; target: DeviceTarget } {
-  if (
-    args.length !== 2 ||
-    !COMMANDS.includes(args[0] as DeviceCommand) ||
-    !TARGETS.includes(args[1] as DeviceTarget)
-  ) {
+export interface ParsedCli {
+  command: DeviceCommand;
+  target: DeviceTarget;
+  options: FlashOptions;
+}
+
+export function parseCli(args: string[]): ParsedCli {
+  const [command, target, ...rest] = args;
+  if (!COMMANDS.includes(command as DeviceCommand) || !TARGETS.includes(target as DeviceTarget)) {
     throw new Error(usage());
   }
-  return { command: args[0] as DeviceCommand, target: args[1] as DeviceTarget };
+  const options: FlashOptions = { dryRun: false, full: false };
+  const unitCommand = command === "flash" || command === "monitor";
+  if (!unitCommand) {
+    if (rest.length > 0) throw new Error(usage());
+    return { command: command as DeviceCommand, target: target as DeviceTarget, options };
+  }
+  if (target === "all") {
+    throw new Error(`${command} works on one unit at a time: name cardputer or esp32.\n\n${usage()}`);
+  }
+  for (let i = 0; i < rest.length; i++) {
+    const flag = rest[i];
+    const value = () => {
+      const next = rest[++i];
+      if (next === undefined || next.startsWith("--"))
+        throw new Error(`${flag} needs a value.\n\n${usage()}`);
+      return next;
+    };
+    if (flag === "--port") options.port = value();
+    else if (flag === "--expect-mac" && command === "flash") options.expectMac = normalizeMac(value());
+    else if (flag === "--dry-run" && command === "flash") options.dryRun = true;
+    else if (flag === "--full" && command === "flash") options.full = true;
+    else throw new Error(`Unknown option ${flag} for ${command}.\n\n${usage()}`);
+  }
+  return { command: command as DeviceCommand, target: target as DeviceTarget, options };
 }
 
 export function pathsForRoot(root: string): DevicePaths {
@@ -171,6 +221,7 @@ export class ProcessRunner implements CommandRunner {
       encoding: "utf8",
       maxBuffer: 128 * 1024 * 1024,
       timeout: options.timeoutMs,
+      stdio: options.interactive ? "inherit" : "pipe",
     });
     const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
     if (!options.quiet && output) process.stdout.write(output);
@@ -774,7 +825,8 @@ function withIncludePath(env: NodeJS.ProcessEnv, include: string): NodeJS.Proces
   return { ...env, CPATH: env.CPATH ? `${include}:${env.CPATH}` : include };
 }
 
-export function assertNoLocalSecrets(root: string, target: ConcreteTarget): void {
+/** Untracked credential headers a build of `target` would compile in. Never read, only named. */
+export function localSecretFiles(root: string, target: ConcreteTarget): string[] {
   const candidates =
     target === "cardputer"
       ? [
@@ -783,7 +835,11 @@ export function assertNoLocalSecrets(root: string, target: ConcreteTarget): void
           "devices/firmware/cardputer/flint/src/secrets.h",
         ]
       : ["devices/firmware/esp32/app/secrets.h", "devices/firmware/esp32/pulse/secrets.h"];
-  const found = candidates.filter((candidate) => existsSync(join(root, candidate)));
+  return candidates.filter((candidate) => existsSync(join(root, candidate)));
+}
+
+export function assertNoLocalSecrets(root: string, target: ConcreteTarget): void {
+  const found = localSecretFiles(root, target);
   if (found.length > 0) {
     throw new Error(
       `CI compile sentinel refuses local credential files: ${found.join(", ")}. Move them aside before running CI=true.`,
@@ -1232,15 +1288,247 @@ export function forEachTarget(target: DeviceTarget, action: (target: ConcreteTar
   for (const selected of concreteTargets(target)) action(selected);
 }
 
+/** Where `build` leaves each target's images, as its own build system names them. */
+export function builtImages(paths: DevicePaths, manifest: Toolchain, target: FlashTarget): BuiltImages {
+  const merged = join(paths.build, "flash", `${target}-full.bin`);
+  if (target === "cardputer") {
+    const out = join(paths.build, "platformio", manifest.cardputer.boardEnvironment);
+    return {
+      app: join(out, "firmware.bin"),
+      bootloader: join(out, "bootloader.bin"),
+      partitions: join(out, "partitions.bin"),
+      bootApp0: join(
+        paths.platformio,
+        "packages",
+        "framework-arduinoespressif32",
+        "tools",
+        "partitions",
+        "boot_app0.bin",
+      ),
+      merged,
+    };
+  }
+  const out = join(paths.build, "esp32");
+  const sketch = manifest.esp32.sketch.split("/").at(-1) as string;
+  return {
+    app: join(out, `${sketch}.ino.bin`),
+    bootloader: join(out, `${sketch}.ino.bootloader.bin`),
+    partitions: join(out, `${sketch}.ino.partitions.bin`),
+    bootApp0: join(out, "boot_app0.bin"),
+    merged,
+  };
+}
+
+function requireImages(images: BuiltImages, full: boolean): void {
+  const needed = full ? [images.app, images.bootloader, images.partitions, images.bootApp0] : [images.app];
+  const missing = [images.partitions, ...needed].filter((path) => !existsSync(path));
+  if (missing.length > 0) throw new Error(`The build did not leave ${missing.join(", ")}`);
+}
+
+function platformioPython(root: string, manifest: Toolchain): string | undefined {
+  try {
+    const python = join(dirname(findPlatformio(root, manifest)), "python");
+    return existsSync(python) ? python : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function portHolders(port: string): number[] {
+  if (process.platform === "linux") return procHolders(port);
+  // lsof exits 1 and prints nothing when no process has the file open.
+  const result = spawnSync("lsof", ["-t", port], { encoding: "utf8" });
+  if (result.error) throw new Error(`Could not run lsof to check ${port} is free: ${result.error.message}`);
+  return parseLsof(result.stdout ?? "");
+}
+
+function esptoolIo(
+  root: string,
+  paths: DevicePaths,
+  manifest: Toolchain,
+  target: FlashTarget,
+  runner: CommandRunner,
+): FlashIo {
+  let resolved: { command: string; prefix: string[]; dialect: EsptoolDialect } | undefined;
+  const esptool = () => {
+    if (resolved) return resolved;
+    const location = findEsptool(paths.arduinoData, paths.platformio, platformioPython(root, manifest));
+    if (!location) {
+      throw new Error(
+        `No esptool in the pinned toolchain. Run 'node scripts/device.ts bootstrap ${target}' first.`,
+      );
+    }
+    const version = runner.run(location.command, [...location.prefix, "version"], { quiet: true });
+    resolved = { ...location, dialect: esptoolDialect(version) };
+    return resolved;
+  };
+  const args = (port: string | undefined, ...rest: string[]) => {
+    const tool = esptool();
+    return [
+      ...tool.prefix,
+      "--chip",
+      "esp32s3",
+      ...(port ? ["--port", port] : []),
+      ...rest.map((part) =>
+        part.startsWith("0x") || part.includes("/") ? part : esptoolWord(tool.dialect, part),
+      ),
+    ];
+  };
+  const segmentArgs = (segments: Array<[number, string]>) =>
+    segments.flatMap(([offset, path]) => [`0x${offset.toString(16)}`, path]);
+  const writeArgs = (port: string, segments: Array<[number, string]>) =>
+    args(port, "--baud", "921600", "--after", "hard-reset", "write-flash", ...segmentArgs(segments));
+  return {
+    platform: process.platform,
+    listDev: () => readdirSync("/dev"),
+    exists: (path) => existsSync(path),
+    holders: portHolders,
+    identify: (port) => runner.run(esptool().command, args(port, "flash-id")),
+    readFlash: (port, offset, size) => {
+      const scratch = mkdtempSync(join(tmpdir(), "anchor-flash-read-"));
+      try {
+        const file = join(scratch, "region.bin");
+        runner.run(
+          esptool().command,
+          args(port, "read-flash", `0x${offset.toString(16)}`, `0x${size.toString(16)}`, file),
+          { quiet: true },
+        );
+        return readFileSync(file);
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
+      }
+    },
+    merge: (output, segments) => {
+      mkdirSync(dirname(output), { recursive: true });
+      runner.run(esptool().command, args(undefined, "merge-bin", "-o", output, ...segmentArgs(segments)));
+    },
+    write: (port, segments) => {
+      runner.run(esptool().command, writeArgs(port, segments));
+    },
+    describeWrite: (port, segments) => quoted(esptool().command, writeArgs(port, segments)),
+    readFile: (path) => readFileSync(path),
+    log: (line) => console.log(line),
+  };
+}
+
+function buildForFlash(
+  root: string,
+  paths: DevicePaths,
+  manifest: Toolchain,
+  target: FlashTarget,
+  runner: CommandRunner,
+): void {
+  const secrets = localSecretFiles(root, target);
+  if (secrets.length > 0) {
+    console.warn(
+      [
+        `note: building with ${secrets.join(", ")}.`,
+        "Whatever key it holds is compiled into the image and kept in plain text in the unit's flash,",
+        "where anyone holding the unit can read it out over USB. Use a read-only key, never a PAT.",
+      ].join("\n"),
+    );
+  } else {
+    console.log(
+      `note: no ${target} secrets.h, so the unit's OpenSea reader is compiled in its disabled state.`,
+    );
+  }
+  if (target === "cardputer") {
+    verifyPlatformioTool(root, paths, manifest, runner);
+    buildCardputer(root, paths, manifest, runner);
+  } else {
+    verifyArduinoTool(root, manifest, runner);
+    buildEsp32(root, paths, manifest, runner);
+  }
+}
+
+function flash(
+  root: string,
+  paths: DevicePaths,
+  manifest: Toolchain,
+  target: FlashTarget,
+  options: FlashOptions,
+  runner: CommandRunner,
+): void {
+  if (process.env.CI === "true") throw new Error("flash writes to hardware and does not run under CI=true");
+  const images = builtImages(paths, manifest, target);
+  const io = esptoolIo(root, paths, manifest, target, runner);
+  const result = flashUnit(
+    target,
+    options,
+    () => {
+      buildForFlash(root, paths, manifest, target, runner);
+      requireImages(images, options.full);
+      return images;
+    },
+    io,
+  );
+  const monitorHint = `node scripts/device.ts monitor ${target}${options.port ? ` --port ${result.port}` : ""}`;
+  if (!result.written) {
+    console.log(
+      `flash: dry run passed every check for ${target} on ${result.port}. Run without --dry-run to write.`,
+    );
+    return;
+  }
+  const image = options.full ? images.merged : images.app;
+  console.log(
+    [
+      "",
+      `flash: done. Wrote the ${target} ${options.full ? "full image" : "app"} (${fileSize(image)} bytes, sha256 ${sha256(image).slice(0, 16)}) ` +
+        `to MAC ${result.identity.mac} on ${result.port}; esptool verified it on the unit and reset it.`,
+      `Watch it boot: ${monitorHint}`,
+    ].join("\n"),
+  );
+}
+
+function monitor(
+  root: string,
+  paths: DevicePaths,
+  manifest: Toolchain,
+  target: FlashTarget,
+  options: FlashOptions,
+  runner: CommandRunner,
+): void {
+  const port = selectPort(
+    target,
+    process.platform,
+    candidatePorts(process.platform, readdirSync("/dev")),
+    options.port,
+    existsSync,
+  );
+  const holders = portHolders(port);
+  if (holders.length > 0) throw new Error(`${port} is already open in process ${holders.join(", ")}.`);
+  console.log(`monitor: ${port} at 115200 baud. Press Ctrl+C to stop.`);
+  if (target === "cardputer") {
+    runner.run(tools(root, manifest).pio, ["device", "monitor", "--port", port, "--baud", "115200"], {
+      env: platformioEnvironment(paths),
+      interactive: true,
+    });
+  } else {
+    runner.run(
+      tools(root, manifest).arduino,
+      arduinoArgs(paths, ["monitor", "--port", port, "--config", "baudrate=115200"]),
+      { interactive: true },
+    );
+  }
+}
+
 export function execute(
   command: DeviceCommand,
   target: DeviceTarget,
   root = defaultRoot,
   runner: CommandRunner = new ProcessRunner(),
+  options: FlashOptions = { dryRun: false, full: false },
 ): void {
   const paths = pathsForRoot(root);
   const manifest = loadToolchain(root);
   mkdirSync(paths.cache, { recursive: true });
+
+  if (command === "flash" || command === "monitor") {
+    if (target === "all") throw new Error(`${command} works on one unit at a time`);
+    if (command === "flash") flash(root, paths, manifest, target, options, runner);
+    else monitor(root, paths, manifest, target, options, runner);
+    return;
+  }
 
   forEachTarget(target, (selected) => {
     if (command === "bootstrap") {
@@ -1268,8 +1556,8 @@ export function execute(
 
 function main(): void {
   try {
-    const { command, target } = parseCli(process.argv.slice(2));
-    execute(command, target);
+    const { command, target, options } = parseCli(process.argv.slice(2));
+    execute(command, target, defaultRoot, new ProcessRunner(), options);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
