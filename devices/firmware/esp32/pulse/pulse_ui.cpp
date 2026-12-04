@@ -39,6 +39,16 @@ pulse_power::Battery battery_state;
 StatusView confirm_view;
 BatteryView extra_battery;
 bool have_extra_battery = false;
+/*
+ * What each chip last showed. `setBattery` is called on every pass of `loop()` and `applyBattery`
+ * sets a colour, a width and a label on every call, each of which invalidates; on an idle screen
+ * that was a refresh every pass and a panel that never went quiet. A chip is written only when what
+ * it would say has changed, or when it has just been built and has said nothing yet.
+ */
+BatteryCopy main_shown;
+BatteryCopy extra_shown;
+bool main_fresh = true;
+bool extra_fresh = true;
 lv_obj_t *confirm_cancel = nullptr;
 lv_obj_t *confirm_accept = nullptr;
 lv_timer_t *confirm_timeout = nullptr;
@@ -337,6 +347,7 @@ void build(const Screen &screen)
 	constexpr int32_t BATTERY_X = PANEL_W - space::md - space::lg - BATTERY_W; /* 204 */
 	constexpr int32_t BATTERY_Y = PANEL_H - INSET - BATTERY_H;                 /* 392 */
 	battery_view = buildBattery(frame, BATTERY_X, BATTERY_Y);
+	main_fresh = true;
 	lv_obj_add_event_cb(battery_view.chip, onBatteryTap, LV_EVENT_SHORT_CLICKED, nullptr);
 
 	/*
@@ -429,8 +440,16 @@ void setBattery(const pulse_power::Battery &battery)
 	copy.usb = battery.usb;
 	copy.millivolts = battery.millivolts;
 	copy.estimated = battery.percent_estimated;
-	if (frame != nullptr) applyBattery(battery_view, copy);
-	if (have_extra_battery) applyBattery(extra_battery, copy);
+	if (frame != nullptr && (main_fresh || !sameBattery(main_shown, copy))) {
+		applyBattery(battery_view, copy);
+		main_shown = copy;
+		main_fresh = false;
+	}
+	if (have_extra_battery && (extra_fresh || !sameBattery(extra_shown, copy))) {
+		applyBattery(extra_battery, copy);
+		extra_shown = copy;
+		extra_fresh = false;
+	}
 }
 
 void addBatteryChip(lv_obj_t *parent, int32_t x, int32_t y)
@@ -438,6 +457,7 @@ void addBatteryChip(lv_obj_t *parent, int32_t x, int32_t y)
 	if (parent == nullptr || have_extra_battery) return;
 	extra_battery = buildBattery(parent, x, y);
 	have_extra_battery = true;
+	extra_fresh = true;
 	lv_obj_add_event_cb(extra_battery.chip, onBatteryHold, LV_EVENT_LONG_PRESSED, nullptr);
 	lv_obj_add_event_cb(extra_battery.chip, onBatteryHold, LV_EVENT_LONG_PRESSED_REPEAT, nullptr);
 	lv_obj_add_event_cb(extra_battery.chip, onBatteryHold, LV_EVENT_RELEASED, nullptr);

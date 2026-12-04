@@ -95,27 +95,36 @@ struct Row2 {
 	const lv_font_t *bigFont = nullptr;
 };
 
+/*
+ * Every write below is a diff against what the label already holds.
+ *
+ * `render()` runs on every feed refresh, twice a second, and used to set every row's text, font and
+ * colour each time. Each of those setters invalidates, so the whole list re-rendered and went to the
+ * panel twice a second with nothing on it changed, and a list coasting after a flick had that work
+ * landing in the middle of its momentum. Now a row repaints when its words or its tone do.
+ */
 void setText(lv_obj_t *label, const char *text, const lv_font_t *font, Tone tone)
 {
 	const bool empty = text == nullptr || text[0] == '\0';
-	if (empty) {
-		lv_obj_add_flag(label, LV_OBJ_FLAG_HIDDEN);
-		return;
+	showIfChanged(label, !empty);
+	if (empty) return;
+	setTextIfChanged(label, text);
+	if (lv_obj_get_style_text_font(label, LV_PART_MAIN) != font) {
+		lv_obj_set_style_text_font(label, font, LV_PART_MAIN);
 	}
-	lv_obj_remove_flag(label, LV_OBJ_FLAG_HIDDEN);
-	lv_label_set_text(label, text);
-	lv_obj_set_style_text_font(label, font, LV_PART_MAIN);
-	lv_obj_set_style_text_color(label, hex(toneColour(tone)), LV_PART_MAIN);
+	setTextColourIfChanged(label, toneColour(tone));
 }
 
 void line(size_t index, const Row2 &row, bool clickable = false)
 {
 	visibleRows |= (uint16_t)(1u << index);
-	lv_obj_remove_flag(rowButtons[index], LV_OBJ_FLAG_HIDDEN);
-	if (clickable) {
-		lv_obj_add_flag(rowButtons[index], LV_OBJ_FLAG_CLICKABLE);
-	} else {
-		lv_obj_remove_flag(rowButtons[index], LV_OBJ_FLAG_CLICKABLE);
+	showIfChanged(rowButtons[index], true);
+	if (clickable != lv_obj_has_flag(rowButtons[index], LV_OBJ_FLAG_CLICKABLE)) {
+		if (clickable) {
+			lv_obj_add_flag(rowButtons[index], LV_OBJ_FLAG_CLICKABLE);
+		} else {
+			lv_obj_remove_flag(rowButtons[index], LV_OBJ_FLAG_CLICKABLE);
+		}
 	}
 	const lv_font_t *big = row.bigFont != nullptr ? row.bigFont : type::title();
 	lv_obj_t *bigLabel = row.smallFirst ? rowBottom[index] : rowTop[index];
@@ -145,8 +154,8 @@ void render()
 	lv_obj_set_y(chooser.list, tall ? LIST_Y_TALL : LIST_Y);
 	lv_obj_set_height(chooser.list, tall ? LIST_H_TALL : LIST_H);
 	if (page == Page::List) {
-		lv_label_set_text(chooser.title, "Explore");
-		lv_label_set_text(chooser.subtitle, listStatus);
+		setTextIfChanged(chooser.title, "Explore");
+		setTextIfChanged(chooser.subtitle, listStatus);
 		for (size_t i = 0; i < count; ++i) {
 			// Bound every array field explicitly, including under GCC's fortified snprintf checks.
 			snprintf(text, sizeof(text), "%.11s  %.15s", rows[i].symbol, rows[i].price);
@@ -167,7 +176,7 @@ void render()
 			line(0, row);
 		}
 	} else if (page == Page::Token) {
-		lv_label_set_text(chooser.title, selected.symbol);
+		setTextIfChanged(chooser.title, selected.symbol);
 		char age[24];
 		const uint64_t elapsed = (uint64_t)selectedAge + (uint32_t)(nowMs - selectedAt);
 		pulse_feed_view::formatAge(elapsed > UINT32_MAX ? UINT32_MAX : (uint32_t)elapsed, age,
@@ -178,7 +187,7 @@ void render()
 		             ? "Refreshing"
 		             : "Saved / stale",
 		         age);
-		lv_label_set_text(chooser.subtitle, text);
+		setTextIfChanged(chooser.subtitle, text);
 		Row2 name;
 		name.big = selected.name;
 		name.small = selected.chain;
@@ -218,8 +227,8 @@ void render()
 			line(5, gone);
 		}
 	} else {
-		lv_label_set_text(chooser.title, "Portfolio");
-		lv_label_set_text(chooser.subtitle, portfolioStatus);
+		setTextIfChanged(chooser.title, "Portfolio");
+		setTextIfChanged(chooser.subtitle, portfolioStatus);
 		snprintf(text, sizeof(text), "Total | %s", coverage);
 		Row2 total;
 		total.big = portfolioTotal;
@@ -244,9 +253,7 @@ void render()
 		line(2, nfts);
 	}
 	for (size_t i = 0; i < CAPACITY; ++i) {
-		if ((visibleRows & (1u << i)) == 0) {
-			lv_obj_add_flag(rowButtons[i], LV_OBJ_FLAG_HIDDEN);
-		}
+		if ((visibleRows & (1u << i)) == 0) showIfChanged(rowButtons[i], false);
 	}
 }
 
@@ -392,9 +399,18 @@ void update(const pulse_feed_view::Trending &trending, const pulse_feed_view::Po
 	portfolioPartial = portfolio.covered < portfolio.configured;
 	snprintf(coverage, sizeof(coverage), "%u of %u wallets", (unsigned)portfolio.covered,
 	         (unsigned)portfolio.configured);
-	const lv_indev_t *input = lv_indev_active();
-	if (active() && (input == nullptr || lv_indev_get_state(input) != LV_INDEV_STATE_PRESSED)) {
-		render();
+	/*
+	 * Not under a finger, and not while the list is coasting. A refresh that lands mid-flick and
+	 * changes a row's height would move the content under the momentum; the rows catch up on the
+	 * first beat after the list comes to rest, half a second later at most.
+	 */
+	if (!active()) return;
+	lv_indev_t *input = lv_indev_get_next(nullptr);
+	for (; input != nullptr; input = lv_indev_get_next(input)) {
+		if (lv_indev_get_type(input) != LV_INDEV_TYPE_POINTER) continue;
+		if (lv_indev_get_state(input) == LV_INDEV_STATE_PRESSED) return;
+		if (lv_indev_get_scroll_obj(input) != nullptr) return;
 	}
+	render();
 }
 }  // namespace pulse_explore

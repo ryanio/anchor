@@ -266,6 +266,32 @@ lv_color_t hex(uint32_t rgb)
 	return lv_color_hex(rgb);
 }
 
+bool setTextIfChanged(lv_obj_t *label, const char *text)
+{
+	if (label == nullptr) return false;
+	if (text == nullptr) text = "";
+	const char *now = lv_label_get_text(label);
+	if (now != nullptr && strcmp(now, text) == 0) return false;
+	lv_label_set_text(label, text);
+	return true;
+}
+
+void showIfChanged(lv_obj_t *obj, bool show)
+{
+	if (obj == nullptr) return;
+	const bool hidden = lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN);
+	if (show && hidden) lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
+	if (!show && !hidden) lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+}
+
+void setTextColourIfChanged(lv_obj_t *label, uint32_t rgb)
+{
+	if (label == nullptr) return;
+	const lv_color_t want = lv_color_hex(rgb);
+	if (lv_color_eq(lv_obj_get_style_text_color(label, LV_PART_MAIN), want)) return;
+	lv_obj_set_style_text_color(label, want, LV_PART_MAIN);
+}
+
 uint32_t toneColour(Tone tone)
 {
 	switch (tone) {
