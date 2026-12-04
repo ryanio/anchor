@@ -89,6 +89,11 @@ const PROGRAMS: readonly HostProgram[] = [
     includes: [join(CARDPUTER, "src")],
   },
   {
+    name: "Cardputer Floor Guess judges the readings on its cards and only deals comparable pairs",
+    sources: [join(CARDPUTER, "host", "floor_rules.cpp")],
+    includes: [join(CARDPUTER, "src")],
+  },
+  {
     name: "Cardputer chain and address together identify a detail",
     sources: [join(CARDPUTER, "host", "token_identity.cpp")],
     includes: [join(CARDPUTER, "src")],
