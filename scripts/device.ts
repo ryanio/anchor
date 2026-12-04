@@ -951,7 +951,7 @@ function buildEsp32(root: string, paths: DevicePaths, manifest: Toolchain, runne
       "ANCHOR_DEVICE_NETWORK_SENTINEL",
       "ESP32 active-network compile sentinel was not included",
     );
-    requireOutput(output, "feed_link.cpp", "ESP32 active-network source was not compiled");
+    requireOutput(output, "pulse/feed.cpp", "ESP32 active-network source was not compiled");
     requireOutput(output, "ArduinoJson", "ESP32 active-network parser dependency was not compiled");
     assertSentinelBinary(join(sentinel, "out", "pulse.ino.bin"));
   } finally {
