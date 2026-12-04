@@ -83,6 +83,12 @@ const PROGRAMS: readonly HostProgram[] = [
     includes: [join(CARDPUTER, "src")],
   },
   {
+    // Cancelling a fetch used to spin Stream::timedRead for 8 s without yielding: a watchdog reboot.
+    name: "Cardputer response reads stop at once when cancelled and yield while they wait",
+    sources: [join(CARDPUTER, "host", "bounded_read.cpp")],
+    includes: [join(CARDPUTER, "src")],
+  },
+  {
     name: "Cardputer chain and address together identify a detail",
     sources: [join(CARDPUTER, "host", "token_identity.cpp")],
     includes: [join(CARDPUTER, "src")],
