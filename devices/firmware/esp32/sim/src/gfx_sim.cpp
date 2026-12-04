@@ -146,6 +146,18 @@ void Arduino_CO5300::setTextSize(uint8_t s) {
   textsize_ = s > 0 ? s : 1;
 }
 
+void Arduino_CO5300::displayOn() {
+  if (!display_on_) printf("  panel on at t=%ums\n", (unsigned)millis());
+  display_on_ = true;
+  delay(240); /* the CO5300's sleep-out timing, as the vendor driver waits it */
+}
+
+void Arduino_CO5300::displayOff() {
+  if (display_on_) printf("  panel off at t=%ums\n", (unsigned)millis());
+  display_on_ = false;
+  delay(240);
+}
+
 void Arduino_CO5300::setBrightness(uint8_t brightness) {
   brightness_ = brightness;
 }
@@ -239,7 +251,7 @@ bool Arduino_CO5300::simWritePpm(const char *path) const {
   if (out == nullptr) return false;
   fprintf(out, "P6\n%d %d\n255\n", (int)width_, (int)height_);
   for (size_t i = 0; i < pixels_.size(); i++) {
-    const uint16_t p = pixels_[i];
+    const uint16_t p = display_on_ ? pixels_[i] : 0;
     const uint8_t r = (uint8_t)((p >> 11) & 0x1F);
     const uint8_t g = (uint8_t)((p >> 5) & 0x3F);
     const uint8_t b = (uint8_t)(p & 0x1F);

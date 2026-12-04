@@ -317,10 +317,30 @@ bool begin()
 	return true;
 }
 
+/*
+ * Between full reads, the cable is checked twice a second with one register.
+ *
+ * Plugging a unit in is something a person does and then watches: the companion greets it
+ * (`pulse_charm`). Up to five seconds of nothing after the cable goes in reads as "it did not
+ * notice", so VBUS is read on its own every 500 ms, and a change brings the full read forward.
+ * One byte at 400 kHz is about 0.1 ms of bus time.
+ */
+constexpr uint32_t VBUS_INTERVAL_MS = 500;
+uint32_t last_vbus_at = 0;
+
 void tick()
 {
 	if (!identified) return;
 	const uint32_t now = millis();
+	if (now - last_vbus_at >= VBUS_INTERVAL_MS) {
+		last_vbus_at = now;
+		const int status1 = readReg(REG_STATUS1);
+		if (status1 >= 0 && ((status1 & STATUS1_VBUS_GOOD) != 0) != latest.usb) {
+			last_read_at = now;
+			refresh();
+			return;
+		}
+	}
 	if (now - last_read_at < READ_INTERVAL_MS) return;
 	last_read_at = now;
 	refresh();

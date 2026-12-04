@@ -112,6 +112,22 @@
      */
     #define LV_MEM_SIZE (128 * 1024U)          /*[bytes]*/
 
+    /*
+     * ANCHOR: and a second 128 KiB pool, added from PSRAM right after `lv_init()` (see
+     * `grow_lvgl_pool()` in `pulse.ino`), for 256 KiB in all.
+     *
+     * The crowded 32-network scan peaked at 113,040 bytes of the 128 KiB with a 17,112-byte largest
+     * free block, and `LV_ASSERT_HANDLER` halts the board on the first allocation that does not fit.
+     * Doubling `LV_MEM_SIZE` would have been one line, but it would also have made the internal-SRAM
+     * fallback in `pulse_mem.h` ask for 256 KiB of internal RAM, which this part does not have free
+     * in one block (155,636 bytes largest on 2026-09-22) — a board without PSRAM would go from a slow
+     * screen to a null pool. So the first pool keeps its size and its fallback, and the second is
+     * PSRAM or nothing. `lv_mem_monitor()` walks every pool, so the banner and the health line report
+     * the total. LVGL 9.2's builtin allocator ignores `LV_MEM_POOL_EXPAND_SIZE`; `lv_mem_add_pool` is
+     * the mechanism it actually has.
+     */
+    #define ANCHOR_LV_MEM_EXTRA (128 * 1024U)
+
     /*Size of the memory expand for `lv_malloc()` in bytes*/
     #define LV_MEM_POOL_EXPAND_SIZE 0
 

@@ -162,6 +162,11 @@ if [ "$needs_build" = "1" ]; then
 		"$sketch/pulse_power.cpp" \
 		"$sketch/pulse_ui.cpp" \
 		"$sketch/pulse_wifi.cpp" \
+		"$sketch/pulse_charm.cpp" \
+		"$sketch/pulse_imu.cpp" \
+		"$sketch/pulse_audio.cpp" \
+		"$sketch/pulse_fidget.cpp" \
+		"$sketch/pulse_example.cpp" \
 		"$lvgl_archive" \
 		-lm
 fi

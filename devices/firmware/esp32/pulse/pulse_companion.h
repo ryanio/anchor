@@ -17,7 +17,7 @@ namespace pulse_companion {
 
 using Action = void (*)();
 
-void begin(Action openExplore, Action openWifi);
+void begin(Action openExplore, Action openWifi, Action openFidget = nullptr);
 void open();
 bool active();
 
@@ -30,6 +30,22 @@ void update(const Inputs &inputs);
 
 /* The mood currently drawn, for tests and the simulator. */
 Mood mood();
+
+/*
+ * Something happened to the unit itself rather than to the readings. Each one plays for a moment and
+ * then the companion goes back to what the readings say. Only seen while the companion is on screen;
+ * `pulse_charm` still wakes the panel and chirps if another screen is up.
+ *
+ *   - `Hop`: it was shaken. A happy hop.
+ *   - `Tumble`: it was turned over. It drops, bounces, and its eyes roll ("Whoa!"). A real rotation
+ *     would need a transform layer the size of the face out of the LVGL pool, so this is a fall.
+ *   - `Charge`: a cable went in. Delighted, with a lightning bolt rising where the "z" would be.
+ */
+enum class Reaction : uint8_t { Hop, Tumble, Charge };
+void react(Reaction reaction);
+
+/* Move the face and caption by a few pixels, for the AMOLED's sake. See `pulse_charm::orbit`. */
+void drift(int8_t dx, int8_t dy);
 
 }  // namespace pulse_companion
 
