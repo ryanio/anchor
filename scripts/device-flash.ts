@@ -265,8 +265,14 @@ export function esptoolDialect(versionOutput: string): EsptoolDialect {
   return major >= 5 ? "v5" : "v4";
 }
 
+// The commands and option values this script uses that esptool 5 renamed. Everything else, options
+// such as `--baud` and `-o` included, is spelled the same in both and must pass through untouched.
+const RENAMED_IN_ESPTOOL5 = new Set(["flash-id", "read-flash", "write-flash", "merge-bin", "hard-reset"]);
+
 export function esptoolWord(dialect: EsptoolDialect, word: string): string {
-  return dialect === "v5" ? word.replaceAll("_", "-") : word.replaceAll("-", "_");
+  const dashed = word.replaceAll("_", "-");
+  if (!RENAMED_IN_ESPTOOL5.has(dashed)) return word;
+  return dialect === "v5" ? dashed : dashed.replaceAll("-", "_");
 }
 
 /** Every esptool under a directory of version-named subdirectories, newest first. */

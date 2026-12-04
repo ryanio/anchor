@@ -217,6 +217,10 @@ describe("chip identity", () => {
     assert.equal(esptoolWord("v4", "write-flash"), "write_flash");
     assert.equal(esptoolWord("v4", "hard-reset"), "hard_reset");
     assert.equal(esptoolWord("v5", "write-flash"), "write-flash");
+    // esptool 4 rejected "_o" as a merge_bin address when every dash was swapped.
+    for (const unchanged of ["-o", "--baud", "--after", "--chip", "921600", "esp32s3"]) {
+      assert.equal(esptoolWord("v4", unchanged), unchanged);
+    }
   });
 });
 
