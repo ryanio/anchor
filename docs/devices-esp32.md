@@ -2,7 +2,8 @@
 
 ## Current independent app runtime
 
-The LVGL pool is 128 KiB, allocated from PSRAM first. The former 64 KiB pool hung when opening
+The LVGL pool is 128 KiB, allocated from PSRAM first, plus a second 128 KiB added from PSRAM at boot
+since December 2026 (see [the desk charm](#the-desk-charm)). The former 64 KiB pool hung when opening
 Wi-Fi from Explore: a 7,872-byte render layer exceeded the largest free block of 7,232 bytes.
 96 KiB passed the ordinary flow but exhausted memory with 32 scan results. At 128 KiB, the simulator
 completed the maximum scan and opened the keyboard with 26,960 bytes free in its LVGL pool.
@@ -145,6 +146,113 @@ Two constraints came out of building it:
 The first face drew curves as crescents, a dark circle with a body-coloured circle laid over it,
 because arcs were not compiled in. The painted faces replaced that; with them and the Settings
 screen the crowded scan peaks at 113,000 bytes with a 17,112-byte largest free block.
+
+## The desk charm
+
+Added in December 2026 so a few units could be handed out as desk toys. The character owns the
+screen, reacts to being handled, and has a wheel to flick. Everything below was run in the
+simulator against scripted registers. None of it has been on a unit yet, and the list at the end
+says what has to be checked there.
+
+### Idle, dim and off
+
+`pulse/pulse_charm.{h,cpp}` dims the panel to 12% brightness after 30 s without a touch and switches
+it off after 3 minutes on battery or 15 minutes on USB. An unknown supply counts as battery. Off
+means `displayOff()` with LVGL's refresh timer paused and invalidation disabled, so nothing is drawn
+into a dark panel; waking turns invalidation back on and redraws the active screen and the top layer.
+`displayOn()` and `displayOff()` each block for 240 ms in the vendor driver, which is why the panel
+is not cycled more often than that.
+
+The touch that wakes a dark panel is swallowed up to its lift, so waking the unit cannot also press
+whatever was under the finger. In the simulator, a tap on the face at 182 s on battery turns the
+panel on, and the companion still shows the portfolio instead of moving on to a trending token.
+
+On an OLED a still image wears its pixels unevenly, so the companion drifts on a square orbit of
+2 px steps, one step every 2 minutes (`orbit()` in `pulse_charm_model.h`).
+
+### Motion
+
+The QMI8658 at 0x6B is configured as `sensors/` proved it (±2 g, 16,384 LSB/g, accelerometer only)
+and read every 40 ms with one 6-byte read from 0x35. `pulse_charm_model.h` turns samples into
+events, tested by `host/charm.cpp`:
+
+| Event | Rule | What happens |
+|---|---|---|
+| Shake | 3 jolts of 600 mg or more within 500 ms, then 1.2 s of cooldown | wake, the companion hops |
+| Flip | settled for 0.5 s on the same axis, opposite sign | wake, the companion tumbles ("Whoa!") |
+| Face down | settled with the screen facing the desk | panel off at once |
+| Picked up | settled out of face down | wake |
+
+Which way the screen faces relative to the chip is not known from documentation, so the firmware
+learns it. While a finger is on the glass and the unit is lying flat, the sign of z is the screen's
+up, stored in NVS as `anchor-ui/imu-up`. Until that has happened once, face down does nothing.
+
+The "deliberately not wired to any input" judgement in
+[the inputs section](#the-inputs-this-board-had-all-along) still holds: motion wakes the screen and
+moves the character, and never turns a page or presses anything.
+
+### Charging surprise
+
+`pulse_power` now polls the AXP2101's VBUS bit (register 0x00, bit 5) every 500 ms and refreshes the
+battery reading when it changes, instead of waiting for the next slow poll. The rising edge wakes the
+panel and the companion says "Ooh, power!" with a lightning glyph. The first reading after boot sets
+the starting state and does not count as a plug-in.
+
+### Chirps
+
+`pulse/pulse_audio.{h,cpp}` drives the ES8311 that `audio/` proved, with the register sequence from
+the vendor's `es8311.c`, at 16 kHz, volume 60, through the core's `ESP_I2S` (part of the esp32
+Arduino core, not a new library). Chirps are short sine sweeps with an envelope, generated on a
+FreeRTOS task on core 0 so the UI loop never waits for I2S; the amplifier on GPIO 46 goes off after
+300 ms of silence. There are six: tap, hop, tumble, charge, a wheel tick (rate-limited to one per
+45 ms), and a win when the wheel lands. In the simulator only the codec's I2C registers are scripted;
+the samples themselves have never been heard.
+
+### The fidget wheel
+
+`pulse/pulse_fidget.{h,cpp}`, opened by the Spin button on home. Eight slices, one per trending
+token the feed already holds, or a fixed set of offline picks labelled "Offline pick" when nothing
+has been fetched. Drag it round and let go, or tap it for a random spin. It coasts, brakes, ticks
+past each divider and snaps to the centre of the slice under the pointer, then shows that token's
+price and 24h change as the feed formatted them. The physics is `Spinner` in `pulse_charm_model.h`.
+
+The wheel is one 256×272 canvas whose pixels are in PSRAM, built when the screen opens and freed
+when it closes, so it costs the LVGL pool nothing while home is showing. Only the canvas repaints
+while it moves. Without PSRAM (`--no-psram`) it says "No room for the wheel" instead.
+
+### Smoothness fixes in the same change
+
+- The battery chip is rewritten only when the reading it shows changes. `lv_label_set_text` and the
+  style setters invalidate even when the value is the same, so a chip refreshed on a timer kept the
+  panel redrawing.
+- Explore re-renders only for a new snapshot, diffs rows before writing them, and waits while a
+  finger is down or a list is still coasting, so a refresh no longer stops a scroll's momentum.
+- The companion's phase animation repaints on a 125 ms bucket instead of every loop.
+- Touch tries one 5-byte burst read from 0x02 and compares it with the single-register reads it
+  replaces. Eight agreeing samples switch to the burst; a short read or three disagreements keep
+  single reads, and the decision is printed once (`touch reads burst` or `touch reads single`). The
+  old refusal was of a 6-byte burst from 0x01 with the controller held in reset, so it said nothing
+  about this read. The 40 ms lift settle stays. A step is carried through the settle only when it is
+  4 px or more, and the release is reported at the point the finger left, not extrapolated past it.
+- The LVGL pool keeps its 128 KiB static block and gains another 128 KiB from PSRAM at boot through
+  `lv_mem_add_pool` (`ANCHOR_LV_MEM_EXTRA` in `lv_conf.h`). The builtin allocator ignores
+  `LV_MEM_POOL_EXPAND_SIZE`, so the extra pool is added by hand. In `companion-crowded` and
+  `wifi-crowded` the peak is 114,016 bytes, and the largest free block went from 17,112 bytes to
+  131,056.
+
+### What needs a unit
+
+- That the chirps are audible and not harsh at volume 60, and that the amplifier's turn-on pop is
+  acceptable. If it pops, keep the amplifier on longer rather than raising the idle timeout.
+- That shake and flip thresholds fire on a real shake and do not fire on a desk being bumped. The
+  numbers are reasoned, not felt.
+- That the learned screen-up sign is right, so face down turns the panel off and not face up.
+- Whether the CST820 accepts the burst read. The serial line says which mode it chose.
+- That `displayOff()` and waking redraw cleanly, with no torn first frame.
+- That the VBUS poll sees the cable within about half a second.
+- How smooth the wheel looks. The canvas repaint has only been timed in the simulator, which says
+  nothing about the QSPI push.
+- Battery runtime with the panel dimming and switching off.
 
 ## Health line for long runs
 
@@ -862,7 +970,10 @@ only what they are called. What it reported, against this silicon:
   while answering single-register reads of the same registers, which is a real finding and the
   reason `app/sensors.cpp` reads one register at a time with a stop rather than a repeated start.
   **Whether that is what was wrong is not known.** It needs a finger on the lit glass, and until
-  somebody puts one there nothing in this file claims that touch works.
+  somebody puts one there nothing in this file claims that touch works. (Since then a finger has
+  been on the glass: `pulse/` releases the controller's reset through the TCA9554 and reads
+  coordinates, and [the touch-lag measurements](#touch-lag-measured-2026-09-25) were taken by
+  touching it. The burst refusal above was seen with the chip still in reset.)
 - **A bounded `Wire.setTimeOut` is not optional.** On this device `Serial` *is* the protocol and the
   decoder is fed from `loop()`, so an I2C transaction that never gives up turns a quiet sensor into
   a display that appears to freeze. Bounded at 10 ms, polled on a 20 ms beat, every read checked,
@@ -1206,7 +1317,8 @@ Kept separate on purpose. AGENTS.md: a control that cannot be made to fail is no
   QMI8658 answers WHO_AM_I `0x05`, revision `0x7C`, with its control registers reading back exactly
   as written and a 1.05 g gravity vector at the ±2 g scale factor. The CST820 answers chip `0xB7`,
   vendor `0x41`, refuses a six-byte burst read from register `0x01` while answering single-register
-  reads, and **has never answered with a coordinate**.
+  reads, and **has never answered with a coordinate**. (That was the bringup sketch, with the
+  controller held in reset. `pulse/` releases it and reads coordinates on the glass.)
 - The application firmware compiles at 390,004 bytes with the sensor code in it, 804 bytes more than
   without — which is the check that it linked rather than being stripped out as unreachable.
 
@@ -1230,8 +1342,9 @@ Kept separate on purpose. AGENTS.md: a control that cannot be made to fail is no
 - ESP32-S3 Wi-Fi throughput and QSPI blit times. **PSRAM availability is no longer assumed** — see
   the hardware measurements above — but the free-heap figure with a radio and a TLS session up still
   is, and that is the number the networked build actually depends on.
-- **That the CST820 will ever produce a coordinate.** It answers its identity registers and has
-  never answered with a touch. The single-register reads in `app/sensors.cpp` are a hypothesis about
+- **That the CST820 will ever produce a coordinate.** Superseded: `pulse/` reads touches on the
+  glass (see [touch lag](#touch-lag-measured-2026-09-25)); what follows is the blitter's history.
+  It answers its identity registers and has never answered with a touch. The single-register reads in `app/sensors.cpp` are a hypothesis about
   why, not a fix anyone has seen work, and the HELLO mask claims `tap` and `swipe` because the
   firmware is prepared to send them — not because anything has been sent. **Nothing in this document
   says touch works.** It needs a finger on the lit glass, and that is the next thing to do.

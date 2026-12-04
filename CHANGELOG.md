@@ -14,6 +14,20 @@ becomes `## [0.1.0] - YYYY-MM-DD` at the moment the tag is pushed, and not befor
 
 ### Added
 
+The ESP32 is a desk charm. It dims after 30 seconds untouched and switches the panel off after 3
+minutes on battery (15 on USB) or as soon as it is laid face down; a touch, a shake or picking it up
+wakes it, and the touch that wakes it presses nothing. Shaking it makes the companion hop, turning it
+over makes it tumble, and plugging in a cable gets a surprised "Ooh, power!". Short, quiet chirps
+play through the speaker for each, without a new library. A Spin button opens a wheel of the
+trending tokens to flick or tap, which ticks as it coasts and lands on one. The companion drifts a
+couple of pixels every two minutes so the OLED wears evenly. `pulse_example` is a template screen,
+and the `pulse/` README has a guide to adding one. Sound, motion thresholds and battery runtime have
+not been checked on a unit yet.
+
+The ESP32 is smoother: the battery chip and Explore no longer redraw when nothing changed, Explore
+waits for a scroll to finish coasting before refreshing, the LVGL pool gains 128 KiB from PSRAM, and
+touch tries a single burst read per sample and reports a lift where the finger actually left.
+
 The ESP32 manages its own wallets. Settings has a Wallets screen that adds one by OpenSea username,
 ENS name (when it is attached to an OpenSea profile) or `0x` address typed on the keypad, looked up
 on the unit, and removes one with a tap. The list is kept on the unit and replaces the built-in

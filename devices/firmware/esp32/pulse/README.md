@@ -97,6 +97,57 @@ after that a layout change rebuilds in about a second.
 It is the point of the exercise. A layout is a hundred small judgements and each one otherwise costs
 a compile, a flash, a walk to the desk and a squint — on a board somebody is using.
 
+The desk charm (`docs/devices-esp32.md`, "The desk charm") has flags for the things a person does to
+the unit. Times are milliseconds of simulated time, and `--imu` values are milli-g in the chip's axes:
+
+```bash
+S="--saved Demo:x --feed portfolio"
+# the cable goes in at 3.5 s: wake, "Ooh, power!", and a charge chirp on Serial
+devices/firmware/esp32/sim/lvgl.sh $S --battery 78,3860 --plug-at 3500 --codec --lead 3700 --wait \
+  --expect-serial "chirp charge" --shot /tmp/charge
+# shaken at 2.5 s; in the second run, turned over at 2.5 s
+devices/firmware/esp32/sim/lvgl.sh $S --imu "0:0,0,1000 2500:shake 3200:0,0,1000" --lead 3000 --wait \
+  --expect-serial "chirp hop" --shot /tmp/shake
+devices/firmware/esp32/sim/lvgl.sh $S --imu "0:0,0,1000 2500:0,0,-1000" --lead 3400 --wait \
+  --expect-serial "chirp tumble" --shot /tmp/flip
+# a touch teaches it which way is up, then face down switches the panel off
+devices/firmware/esp32/sim/lvgl.sh $S --imu "0:0,0,1000 3000:0,0,-1000" --lead 1500 --tap 184,180 \
+  --wait --gap 2500 --expect-panel off --shot /tmp/facedown
+# three idle minutes on battery
+devices/firmware/esp32/sim/lvgl.sh $S --battery 78,3860 --quit-after 182500 --expect-panel off
+# the wheel: a tap spins it, a drag flings it
+devices/firmware/esp32/sim/lvgl.sh $S --fidget --lead 3000 --tap 184,140 --wait --gap 6000 \
+  --expect-serial "wheel landed on" --shot /tmp/wheel
+devices/firmware/esp32/sim/lvgl.sh $S --fidget --lead 3000 --drag 300,218,184,330,180 --wait \
+  --gap 6000 --expect-serial "wheel landed on" --shot /tmp/fling
+```
+
+## Add a screen
+
+`pulse_example.{h,cpp}` is a working template. It is compiled into the firmware and the simulator,
+and `--example` opens it.
+
+1. Copy `pulse_example.h` and `pulse_example.cpp` to `pulse_<name>.{h,cpp}` and rename the namespace
+   and include guard. The header comment explains the lifecycle: one empty screen object for the
+   life of the unit, children built on `LV_EVENT_SCREEN_LOAD_START` and deleted on
+   `LV_EVENT_SCREEN_UNLOADED`. Keep it. A screen that is not showing then costs the LVGL pool
+   nothing, which matters because the crowded Wi-Fi scan is the pool's tightest moment.
+2. Fill in `populate()` with `pulse_design` pieces: `makeLabel`, `makeButton`, the `type::` and
+   `colour::` names, and positions inside `INSET` / `SAFE_W`. Never name a raw colour or font.
+   Clear every child pointer in `depopulate()`, along with any `lv_timer` you started.
+3. Write labels through `setTextIfChanged` and visibility through `showIfChanged`. LVGL invalidates
+   on every set, so writing the same text on a timer keeps the panel redrawing.
+4. Data arrives through a plain setter (`setCount` in the template) that copies into plain variables
+   and calls `show()`. Call it from `refresh_feed()` in `pulse.ino`, where the other screens get
+   theirs.
+5. Wire it up: `#include` it and call `pulse_<name>::begin()` in `setup()` in `pulse.ino`, give
+   something an `open` action (a button on the companion, like Spin, or a row in Settings), and add
+   `"$sketch/pulse_<name>.cpp"` to the source list in `sim/lvgl.sh`.
+6. Optionally add a `--<name>` flag in `sim/src/lvgl_main.cpp` that calls `open()` after setup, then
+   photograph it: `sim/lvgl.sh --<name> --shot /tmp/x`, and check it with `--expect-visible`.
+7. Run `node scripts/device.ts sim esp32` and `build esp32`. The sim fails on allocation warnings and
+   on drawing into the rounded corners.
+
 ## Battery and power off
 
 `pulse_power.{h,cpp}` talks to the AXP2101 at 0x34. The charge shows as a chip on the metadata line
@@ -207,8 +258,9 @@ the unit's revision and stable USB path have been confirmed. See
   wire-format decoder, the WiFi stack and the setup UI that this sketch does not.
 - **The whole screen lives in 8,816 bytes of LVGL heap**, zero fragmentation, reported by
   `lv_mem_monitor()` in the boot banner and by the simulator at exit. `LV_MEM_SIZE` was 256 kB of
-  guessed headroom until that number existed; it is 128 kB now, sized for Explore and Wi-Fi setup
-  together (the comment in `lv_conf.h` has the measurement).
+  guessed headroom until that number existed; it became 128 kB, sized for Explore and Wi-Fi setup
+  together (the comment in `lv_conf.h` has the measurement), and since December 2026 a second
+  128 kB pool is added from PSRAM at boot.
 - **The layout renders correctly through a 24-line draw buffer as well as a 96-line one.** Same
   picture, more flushes — which is the check that the partial-refresh tiling is right, and a bug
   there would show as banding.
@@ -225,23 +277,29 @@ the unit's revision and stable USB path have been confirmed. See
   packing itself (`MSB_32_16_16_SET`) and `../app/app.ino` already depends on exactly that. Read
   rather than remembered — and still not *seen*. If it is wrong the screen comes up with blues where
   the reds are, and the fix is one `lv_draw_sw_rgb565_swap()` in `flush_cb`.
-- **Touch.** `docs/devices-esp32.md` records the CST820 on this board answering its identity
-  registers and **never once answering with a coordinate**. `pulse_touch.cpp` reads it with the
-  access pattern `app/sensors.cpp` proved, and releases its reset through the TCA9554 by calling
-  `sensors::begin()` — which is the one non-obvious fact this board has produced — but no finger has
-  produced a number here. The coordinate mapping is the identity, and is a placeholder for a
-  measurement rather than a calibration.
-- **Refresh rate.** LVGL renders *into* PSRAM here, which is the opposite of the blitter's
-  stream-through access pattern. If the screen feels slow, move the draw buffer to
-  `MALLOC_CAP_INTERNAL` first — 70 kB is plausible there.
+- **Touch feel.** Touch works on the glass: `pulse_touch.cpp` releases the CST820's reset through
+  the TCA9554 by calling `sensors::begin()`, and the touch-lag work in `docs/devices-esp32.md` was
+  measured with a finger on a unit. The simulator replays scripted points, so the burst-read check,
+  the 40 ms lift settle and fling speed can only be judged by hand. The serial line
+  `touch reads burst` or `touch reads single` says which read the controller accepted.
+- **Refresh rate.** Measured on a unit at 17 to 22 ms a frame while animating (`docs/devices-esp32.md`,
+  "Touch lag, measured"). The simulator says nothing about the QSPI push, so the fidget wheel's
+  smoothness has to be judged on a unit.
+- **The charm.** Sound, motion thresholds, the learned screen-up sign and battery runtime with
+  dimming; `docs/devices-esp32.md`, "The desk charm", lists them.
 
 ## Hardware verification
 
 In this order, because each answers the next one's question:
 
 1. Flash, and read the banner. `tearing activity` near 34-36/150 ms says the panel is refreshing;
-   `lv_mem` says whether 128 kB was the right pool.
-2. Look at the colours. Blues where reds should be is the byte order, and the fix is one line.
-3. Put a finger on the glass. The footer reports the coordinate LVGL resolved for four seconds and
-   the banner prints it too. Nothing, and the CST820 is still silent. Mirrored or transposed, and
-   `mapX`/`mapY` in `pulse_touch.cpp` is the one function to change — with the numbers on screen.
+   `lv_mem` should report two pools, about 253 kB in total. The `imu:`, `audio:` and `charm:` lines
+   say whether the QMI8658 and ES8311 answered.
+2. Touch the glass a few times and read `touch reads burst` or `touch reads single`.
+3. Tap the face: a short chirp should play, quietly. Shake it, then turn it over and back: it should
+   hop, then tumble. Touch it once while it lies flat, then lay it face down: the panel should go off,
+   and picking it up should wake it.
+4. Plug in USB: it should wake and say "Ooh, power!".
+5. Open Spin, flick the wheel, and watch for stutter as it coasts.
+6. Leave it alone: dim at 30 s, off at 3 minutes on battery. A touch wakes it without pressing
+   anything.
