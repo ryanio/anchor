@@ -110,7 +110,7 @@ firmware builds, and simulator smoke tests. `devices/toolchain.json` records the
 `pulse/` firmware, including a separate compile check of their active network readers with nonsecret
 placeholders. The hardware inventory records the three Cardputer ADVs and three Waveshare AMOLED
 units intended for onsite use, with reported battery presence and unverified per-unit details kept
-separate. `docs/device-roadmap.md` records the planned framework and app work.
+separate. `docs/device-roadmap.md` (since folded into `docs/devices.md`) records the planned framework and app work.
 
 The ESP32 LVGL simulator builds on macOS without colliding with the system `PASS_MAX` macro.
 

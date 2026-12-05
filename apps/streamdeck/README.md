@@ -5,8 +5,8 @@ with, so a desktop process paints it. The Cardputer and the ESP32 display render
 have no host adapter here; their firmware is in `apps/cardputer/` and `apps/esp32/`.
 
 See [the physical device inventory](../../docs/device-hardware.md) for the intended onsite fleet and
-the observations still needed for each unit. The [independent app roadmap](../../docs/device-roadmap.md)
-records the platform boundaries and build order.
+the observations still needed for each unit. [docs/devices.md](../../docs/devices.md) has the
+onsite target and what is still open.
 
 ## Flash a Cardputer or ESP32 display
 
