@@ -721,6 +721,11 @@ and the ESP32 image 240 bytes smaller, from shorter source paths in assertion st
 order change. An untracked ESP32 `secrets.h` moves to `apps/esp32/pulse/secrets.h`, a Cardputer one
 to `apps/cardputer/src/secrets.h`. The widget's start hint names `node opensea/service/src/index.ts`.
 
+Both handhelds take their colours from `theme/tokens.css`. The `--cardputer-*` and `--pulse-*`
+tokens are generated into `apps/cardputer/src/brand_palette.h` and `platform/esp32/src/pulse_palette.h`
+by `node scripts/device-theme.ts`, CI fails when a header is out of date, and the contrast check now
+covers each screen's text pairs. No colour changed.
+
 The ESP32's palette moved towards black for the AMOLED, and its dim text is lighter: it measured
 3.0:1 against the old background, under the 4.5:1 that body text needs, and is 5.3:1 now. Prices and
 the portfolio total use the hero size, and list rows separate the chain and the change with a dot.

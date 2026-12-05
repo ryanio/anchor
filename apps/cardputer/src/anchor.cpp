@@ -4,6 +4,7 @@
 
 #include "../../../platform/common/freshness.h"
 #include "art.h"
+#include "brand_palette.h"
 #include "motion.h"
 #include "standalone.h"
 #include "ui.h"
@@ -1330,21 +1331,26 @@ VIEW_REGISTER(kAnchor);
  * quieter structural tones, #f7fafb ink. The same scheme the site and the tray icon wear.
  *
  * Set once at boot, before any view opens, so a unit that boots into the menu wears Anchor's brand
- * rather than flint's coral-on-black.
+ * rather than flint's coral-on-black. The values are the `--cardputer-*` tokens in theme/tokens.css,
+ * generated into brand_palette.h by scripts/device-theme.ts.
  */
 void applyBrandPalette()
 {
+	// 0xRRGGBB from brand_palette.h, packed the way flint draws.
+	constexpr auto pack = [](uint32_t c) {
+		return ui::rgb565((c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff);
+	};
 	ui::Palette brand;
-	brand.bg = ui::rgb565(0x06, 0x13, 0x1a);
-	brand.fg = ui::rgb565(0xf7, 0xfa, 0xfb);
-	brand.dim = ui::rgb565(0x7f, 0x9b, 0xa4);
-	brand.rule = ui::rgb565(0x0d, 0x3b, 0x47);
-	brand.bar = ui::rgb565(0x04, 0x0d, 0x12);
-	brand.panel = ui::rgb565(0x0a, 0x21, 0x2a);
-	brand.accent = ui::rgb565(0x5f, 0xd4, 0xe4);
-	brand.good = ui::rgb565(0x3d, 0xdc, 0x84);
-	brand.warn = ui::rgb565(0xff, 0xb0, 0x20);
-	brand.bad = ui::rgb565(0xff, 0x53, 0x70);
+	brand.bg = pack(brand_palette::bg);
+	brand.fg = pack(brand_palette::fg);
+	brand.dim = pack(brand_palette::dim);
+	brand.rule = pack(brand_palette::rule);
+	brand.bar = pack(brand_palette::bar);
+	brand.panel = pack(brand_palette::panel);
+	brand.accent = pack(brand_palette::accent);
+	brand.good = pack(brand_palette::good);
+	brand.warn = pack(brand_palette::warn);
+	brand.bad = pack(brand_palette::bad);
 	ui::setPalette(brand);
 }
 

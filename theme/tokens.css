@@ -151,6 +151,46 @@
   }
 }
 
+/*
+ * ── devices ─────────────────────────────────────────────────────────────
+ *
+ * The two handhelds draw from fixed palettes rather than a light/dark pair, so their roles live
+ * here as their own tokens. `node scripts/device-theme.ts` writes them into the C++ headers the
+ * firmware compiles, and CI fails when a header no longer matches this file:
+ *
+ *   --cardputer-*  apps/cardputer/src/brand_palette.h, Anchor's screen on the Cardputer
+ *   --pulse-*      platform/esp32/src/pulse_palette.h, the ESP32 pulse display
+ *
+ * Both screens are always dark. The Cardputer wears the deep-water palette above, so its ground,
+ * text and accent are the same tokens the site's dark theme uses. The pulse display is Tokyo Night,
+ * named by the job each colour does; see pulse_design.h for how those values were chosen.
+ * scripts/check-contrast.ts checks the pairs each screen draws text with.
+ */
+:root {
+  --cardputer-bg:     var(--depth-950); /* the ground behind everything */
+  --cardputer-fg:     var(--foam-50);   /* what you are meant to read */
+  --cardputer-dim:    #7f9ba4;          /* labels and secondary text */
+  --cardputer-rule:   #0d3b47;          /* dividers and rules */
+  --cardputer-bar:    #040d12;          /* the status bar's ground */
+  --cardputer-panel:  #0a212a;          /* a card nobody has selected */
+  --cardputer-accent: var(--current-dark); /* the selected card, a title, a spinner */
+  --cardputer-good:   #3ddc84;          /* it went up, or it worked */
+  --cardputer-warn:   #ffb020;          /* notice this, without saying it went wrong */
+  --cardputer-bad:    #ff5370;          /* it went down, or it failed */
+
+  --pulse-ground:    #0a0b10; /* behind everything: near black, which an AMOLED does not light */
+  --pulse-surface:   #14161f; /* the card a reading sits on */
+  --pulse-raised:    #1d2030; /* a key, a button, a list row: a thing you can press */
+  --pulse-edge:      #262a3a; /* borders and rules */
+  --pulse-ink:       #c0caf5; /* what you are meant to read */
+  --pulse-ink-dim:   #7a83ae; /* what labels the thing you are meant to read */
+  --pulse-ink-faint: #5f6788; /* metadata, at large sizes only */
+  --pulse-accent:    #7aa2f7; /* in progress, or the thing to press */
+  --pulse-good:      #9ece6a; /* it went up, or it worked */
+  --pulse-bad:       #f7768e; /* it went down, or it failed */
+  --pulse-warn:      #e0af68; /* notice this, without saying it went wrong */
+}
+
 /* ── surfaces ────────────────────────────────────────────────────────── */
 .surface {
   background: var(--bg-elevated);

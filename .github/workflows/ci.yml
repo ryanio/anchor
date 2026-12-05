@@ -36,6 +36,11 @@ jobs:
       - name: Contrast meets WCAG AA
         run: node scripts/check-contrast.ts
 
+      # The handhelds compile their palettes from headers generated out of theme/tokens.css. A token
+      # edited without regenerating them would leave a screen on the old colour.
+      - name: Device palettes match the tokens
+        run: node scripts/device-theme.ts --check
+
       # AGENTS.md, "Layout and the layering rule": platform/ includes nothing from opensea/ or apps/,
       # and opensea/ imports nothing from apps/.
       - name: Layers depend downward only
