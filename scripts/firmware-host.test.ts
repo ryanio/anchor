@@ -27,6 +27,7 @@ const FLINT = join(ROOT, "platform", "cardputer");
 const CARDPUTER = join(ROOT, "apps", "cardputer");
 const OPENSEA_CORE = join(ROOT, "opensea", "core");
 const FIXTURES = join(ROOT, "opensea", "fixtures");
+const PARTY = join(ROOT, "apps", "party");
 const HAS_COMPILER = spawnSync("c++", ["--version"], { stdio: "ignore" }).status === 0;
 
 /**
@@ -71,6 +72,18 @@ interface HostProgram {
 }
 
 const PROGRAMS: readonly HostProgram[] = [
+  {
+    // Party mode's radio callback hands frames to the loop through this ring and nothing else.
+    name: "the radio ring hands frames from a callback to the loop in order and drops when full",
+    sources: [join(COMMON, "radio_ring_test.cpp")],
+    quiet: true,
+  },
+  {
+    // Wire format, rules, and whole games over a lossy, duplicating, reordering simulated air.
+    name: "party mode survives lost, duplicated and reordered packets, rejoins, a vanished host, and ties",
+    sources: [join(PARTY, "host", "party_test.cpp")],
+    quiet: true,
+  },
   {
     name: "both handhelds format money and untrusted text with one shared, pinned implementation",
     sources: [join(COMMON, "display_format_test.cpp")],
@@ -244,5 +257,36 @@ describe("flint generated files", { skip: !HAS_PYTHON && process.env.CI !== "tru
       encoding: "utf8",
     });
     assert.equal(result.status, 0, result.stderr || result.stdout);
+  });
+});
+
+// Every unit at a party must play the same cards, and those cards are the dated fixture's.
+describe("party deck", () => {
+  test("party_dataset.h holds the dated trending fixture's readings exactly", () => {
+    const header = readFileSync(join(PARTY, "party_dataset.h"), "utf8");
+    const date = /DATASET_DATE = "([0-9-]+)"/.exec(header)?.[1];
+    assert.ok(date, "party_dataset.h names no DATASET_DATE");
+    const fixture = JSON.parse(readFileSync(join(FIXTURES, `trending-${date}.json`), "utf8")) as {
+      tokens: {
+        symbol: string;
+        name: string;
+        chain: string;
+        usd_price: string;
+        price_change_24h: number;
+        volume_24h: number;
+      }[];
+    };
+    const cards = [
+      ...header.matchAll(/\{"([^"]+)", "([^"]+)", "([^"]+)",\s*([-0-9.e]+),\s*([-0-9.e]+),\s*([-0-9.e]+)\}/g),
+    ];
+    assert.ok(cards.length >= 4, "party_dataset.h has too few cards to play");
+    for (const [, symbol, name, chain, price, change, volume] of cards) {
+      const token = fixture.tokens.find((t) => t.symbol === symbol && t.chain === chain);
+      assert.ok(token, `${symbol} on ${chain} is not in the ${date} fixture`);
+      assert.equal(name, token.name);
+      assert.equal(Number(price), Number(token.usd_price));
+      assert.equal(Number(change), token.price_change_24h);
+      assert.equal(Number(volume), token.volume_24h);
+    }
   });
 });
