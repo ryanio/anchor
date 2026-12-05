@@ -52,6 +52,13 @@ void loop();
 // Drops the association and joins again. For a settings view.
 void reconnect();
 
+// Lends the radio to something that needs the channel to itself, such as an
+// ESP-NOW link, which can only talk to peers on one fixed channel. While held,
+// loop() neither joins, retries nor scans, the state reads Off, and a fetch
+// fails with ERR_NO_WIFI. Releasing it joins the saved network again at once.
+void hold(bool on);
+bool held();
+
 Wifi state();
 bool online();
 

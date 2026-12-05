@@ -65,6 +65,7 @@ bool candidate = false;
 constexpr uint32_t SCAN_START_WINDOW_MS = 3000;
 bool scanWanted = false;
 uint32_t scanWantedAt = 0;
+bool holding = false;  // hold(): the radio is lent out
 bool scanGaveUp = false;
 bool rejoinAfterScan = false;
 
@@ -269,6 +270,9 @@ void begin()
 
 void loop()
 {
+	if (holding) {
+		return;
+	}
 	if (scanWanted) {
 		tryStartScan();
 	}
@@ -335,6 +339,34 @@ void reconnect()
 	connectionRevision.advance();
 	retry.reset();
 	join();
+}
+
+void hold(bool on)
+{
+	if (on == holding) {
+		return;
+	}
+	holding = on;
+	if (on) {
+		scanWanted = false;
+		rejoinAfterScan = false;
+		WiFi.scanDelete();
+		WiFi.disconnect();
+		connectionRevision.advance();
+		st = Wifi::Off;
+		Serial.println("net: radio lent out, not joining");
+		return;
+	}
+	Serial.println("net: radio back");
+	if (!netSsid.isEmpty()) {
+		retry.reset();
+		join();
+	}
+}
+
+bool held()
+{
+	return holding;
 }
 
 Wifi state()
