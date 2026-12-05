@@ -1,8 +1,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../../../platform/common/display_format.h"
-#include "floor_rules.h"
+#include "../../games/floor_rules.h"
+#include "snapshot_rows.h"
 #include "standalone.h"
 #include "store.h"
 #include "ui.h"
@@ -27,34 +27,18 @@ using floor_rules::Metric;
 
 // --------------------------------------------------------------- the saved deck
 //
-// opensea/fixtures/trending-2026-09-23.json, a captured `/tokens/trending` response
-// that opensea/core/fixtures_test.cpp also reads, copied here because the unit has no filesystem to
-// read it from. Raw values, formatted at deal time by the same functions the live rows go through,
-// so a saved card and a live card for the same reading print the same string.
-constexpr const char *SAVED_DATE = "2026-09-23";
-struct SavedRow {
-	const char *symbol;
-	const char *name;
-	double change;
-	double volume;
-};
-const SavedRow SAVED[] = {
-    {"STONK", "STONK", 0.06559121937421221, 15628537.840905221},
-    {"MONITOR", "The Situation", 5.722007946922675, 6959591.596164505},
-    {"KMNO", "Kamino", 0.08990086660886741, 4190821.785737},
-    {"GROK", "Grokification", 2.4985478501030207, 2982364.708097725},
-    {"PONS", "Pons", 0.08192286210079756, 17768314.99028992},
-    {"CATE", "Catecoin", 0.0339968366847262, 4984580.176868879},
-    {"USELESS", "USELESS COIN", 0.14412130921394237, 6372324.945088529},
-    {"PENGU", "Pudgy Penguins", 0.19622460252768936, 2892832.001457403},
-};
-constexpr size_t SAVED_COUNT = sizeof(SAVED) / sizeof(SAVED[0]);
+// opensea/core/snapshot.h, the dated trending snapshot both handhelds show offline, as the rows
+// snapshot_rows.h formats with the same functions the live rows go through, so a saved card and a
+// live card for the same reading print the same string. All of it, not the first eight: offline the
+// whole snapshot is the deck.
 
 // ------------------------------------------------------------------ game state
 
 enum class Phase : uint8_t { Guessing, Right, Wrong, NoDeck };
 
-Token deck[standalone::MAX_TOKENS];
+constexpr size_t DECK_MAX =
+    snapshot_rows::COUNT > standalone::MAX_TOKENS ? snapshot_rows::COUNT : standalone::MAX_TOKENS;
+Token deck[DECK_MAX];
 size_t deckCount = 0;
 bool deckLive = false;
 
@@ -122,26 +106,19 @@ void tickSound()
 
 // ------------------------------------------------------------------------- deal
 
-// The live list when there is one worth playing, the saved deck otherwise.
+// The live list when there is one worth playing, the whole saved deck otherwise, shuffled either way.
 void takeDeck()
 {
 	if (standalone::tokenCount >= 4) {
 		deckCount = standalone::tokenCount;
 		memcpy(deck, standalone::tokens, sizeof(Token) * deckCount);
 		deckLive = true;
-		return;
+	} else {
+		deckCount = snapshot_rows::COUNT;
+		memcpy(deck, snapshot_rows::rows(), sizeof(Token) * deckCount);
+		deckLive = false;
 	}
-	deckCount = SAVED_COUNT < standalone::MAX_TOKENS ? SAVED_COUNT : standalone::MAX_TOKENS;
-	for (size_t i = 0; i < deckCount; i++) {
-		Token &t = deck[i];
-		memset(&t, 0, sizeof(t));
-		anchor_format::copyBounded(t.symbol, sizeof(t.symbol), SAVED[i].symbol);
-		anchor_format::copyBounded(t.name, sizeof(t.name), SAVED[i].name);
-		anchor_format::formatBigUsd(SAVED[i].volume, t.volume, sizeof(t.volume));
-		anchor_format::formatPercent(SAVED[i].change, t.change, sizeof(t.change));
-		t.changePositive = SAVED[i].change >= 0.0;
-	}
-	deckLive = false;
+	snapshot_rows::shuffle(deck, deckCount, dice);
 }
 
 // A face down card for the face up one, on a reading picked at random. If no card can be compared
@@ -288,10 +265,10 @@ void draw()
 	if (deckLive) {
 		snprintf(source, sizeof(source), "live on OpenSea");
 	} else {
-		snprintf(source, sizeof(source), "saved deck, %s", SAVED_DATE);
+		snprintf(source, sizeof(source), "snapshot %s, not live", snapshot_rows::date());
 	}
 	const int bottom = ui::BODY_H - 12;
-	ui::clip(source, 4, bottom, 140, deckLive ? ui::DIM : ui::WARN, ui::BG,
+	ui::clip(source, 4, bottom, 150, deckLive ? ui::DIM : ui::WARN, ui::BG,
 	         textdatum_t::top_left);
 	ui::clip(sound ? "[M] sound on" : "[M] sound off", ui::W - 4, bottom, 92, ui::DIM, ui::BG,
 	         textdatum_t::top_right);

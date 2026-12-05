@@ -1,0 +1,220 @@
+{
+  "tokens": [
+    {
+      "symbol": "osETH",
+      "name": "Staked ETH",
+      "chain": "ethereum",
+      "address": "0xf1c9acdc66974dfb6decb12aa385b9cd01190e38",
+      "usd_price": "1454.0473821262628",
+      "price_change_24h": -0.10526511095941413,
+      "volume_24h": 9.540909422392911e19
+    },
+    {
+      "symbol": "Slingoor",
+      "name": "The White Bull",
+      "chain": "solana",
+      "address": "ANvsL4A6tJKAXJsPg7XVSHQA7KYmFcpW42jPuhVtpump",
+      "usd_price": "0.0003556368436849943",
+      "price_change_24h": 3.181711974677587,
+      "volume_24h": 811258.195876353
+    },
+    {
+      "symbol": "SPCXc",
+      "name": "Space Exploration Technologies Corp.",
+      "chain": "base",
+      "address": "0xb2000000000000000000007b9fcbd005511acbd5",
+      "usd_price": "132.51792379419106",
+      "price_change_24h": 0.004694260219370934,
+      "volume_24h": 8214757.401422928
+    },
+    {
+      "symbol": "EET",
+      "name": "EducationEmploymentTraining",
+      "chain": "solana",
+      "address": "7KJsCRb37c3KagUw9tvRydXcKTXKpkQvPYgZEG51pump",
+      "usd_price": "0.00014593475186725093",
+      "price_change_24h": 10.755031430333302,
+      "volume_24h": 612896.833719914
+    },
+    {
+      "symbol": "JOB",
+      "name": "DogWifJob",
+      "chain": "solana",
+      "address": "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+      "usd_price": "0.0058053602733967435",
+      "price_change_24h": 0.08810898006151631,
+      "volume_24h": 1395512.8315439802
+    },
+    {
+      "symbol": "TRUMP",
+      "name": "OFFICIAL TRUMP",
+      "chain": "solana",
+      "address": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+      "usd_price": "0.7528736688604836",
+      "price_change_24h": -0.01783000095424198,
+      "volume_24h": 5369402.626264568
+    },
+    {
+      "symbol": "Blep",
+      "name": "Blep",
+      "chain": "solana",
+      "address": "5xpFkGq6bQ7YdBu55UNcqv75XUH3KMA5FqqtMgSupump",
+      "usd_price": "0.00010315197262995249",
+      "price_change_24h": 7.768556649785465,
+      "volume_24h": 1472111.9018240925
+    },
+    {
+      "symbol": "TSLAc",
+      "name": "Tesla Inc.",
+      "chain": "base",
+      "address": "0xb2000000000000000000001e800a7f5189430cd0",
+      "usd_price": "408.6978956669209",
+      "price_change_24h": -0.005739479262892091,
+      "volume_24h": 4987167.546644
+    },
+    {
+      "symbol": "STRK",
+      "name": "STRK",
+      "chain": "solana",
+      "address": "HsRpHQn6VbyMs5b5j5SV6xQ2VvpvvCCzu19GjytVSCoz",
+      "usd_price": "0.057554868786592474",
+      "price_change_24h": 0.8329110315134447,
+      "volume_24h": 1927594.9162288785
+    },
+    {
+      "symbol": "Fluffball",
+      "name": "ふわもこ",
+      "chain": "solana",
+      "address": "4UvjtgjaukR7gnD6d74sxtnEjzrf3Nf7Y5RVfGTXYMzX",
+      "usd_price": "0.000039631900140446624",
+      "price_change_24h": 3.665161978268461,
+      "volume_24h": 471583.8533928313
+    },
+    {
+      "symbol": "AERO",
+      "name": "Aero",
+      "chain": "base",
+      "address": "0x3f5bf3edac59d650d8fdf9657a71f2f904a3a4ee",
+      "usd_price": "0.3111750490515462",
+      "price_change_24h": -0.0663938865205071,
+      "volume_24h": 40646603.64177658
+    },
+    {
+      "symbol": "cbZEC",
+      "name": "Coinbase Wrapped ZEC",
+      "chain": "base",
+      "address": "0xb2000000000000000000008501b13360000cb2ec",
+      "usd_price": "851.7286043854291",
+      "price_change_24h": -0.08191570877283338,
+      "volume_24h": 8808458.870925242
+    },
+    {
+      "symbol": "AAPLc",
+      "name": "Apple Inc.",
+      "chain": "base",
+      "address": "0xb200000000000000000000c2e324d24d7eecd1fb",
+      "usd_price": "346.93236135166524",
+      "price_change_24h": 0.0010897839449370034,
+      "volume_24h": 5003528.265192629
+    },
+    {
+      "symbol": "CLAUDIA",
+      "name": "Claudia",
+      "chain": "solana",
+      "address": "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM",
+      "usd_price": "0.010230492775348609",
+      "price_change_24h": 0.23456669614168454,
+      "volume_24h": 1744655.4475306517
+    },
+    {
+      "symbol": "LINK",
+      "name": "ChainLink Token",
+      "chain": "polygon",
+      "address": "0x53e0bca35ec356bd5dddfebbd1fc0fd03fabad39",
+      "usd_price": "7.317151532585766",
+      "price_change_24h": -0.07976567371587179,
+      "volume_24h": 3896796.7407925553
+    },
+    {
+      "symbol": "NVDAc",
+      "name": "NVIDIA Corporation",
+      "chain": "base",
+      "address": "0xb20000000000000000000078ee7ce2fe4908108c",
+      "usd_price": "134.23340185720255",
+      "price_change_24h": -0.013305410333215532,
+      "volume_24h": 36271609.23024718
+    },
+    {
+      "symbol": "MSFTc",
+      "name": "Microsoft Corporation",
+      "chain": "base",
+      "address": "0xb200000000000000000000ab99cfa739e253872b",
+      "usd_price": "447.3791285123368",
+      "price_change_24h": -0.006871218665051605,
+      "volume_24h": 3637875.225396
+    },
+    {
+      "symbol": "GOOGLc",
+      "name": "Alphabet Inc.",
+      "chain": "base",
+      "address": "0xb2000000000000000000002d0ba3164cc74f58b7",
+      "usd_price": "281.8356415870608",
+      "price_change_24h": -0.011125911282759528,
+      "volume_24h": 15710949.174655048
+    },
+    {
+      "symbol": "Fartcoin",
+      "name": "Fartcoin",
+      "chain": "solana",
+      "address": "9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump",
+      "usd_price": "0.05519136858688094",
+      "price_change_24h": -0.19349350265011434,
+      "volume_24h": 3386959.41777548
+    },
+    {
+      "symbol": "Ansem",
+      "name": "The Black Swimmer",
+      "chain": "solana",
+      "address": "7mLBRfcHZDL4SozTZmRPnPwaer5aFq5phpvYCwFUpump",
+      "usd_price": "0.000027684149292531216",
+      "price_change_24h": 22.796904491037193,
+      "volume_24h": 205183.57117234298
+    },
+    {
+      "symbol": "KNTQ",
+      "name": "Kinetiq",
+      "chain": "elysium",
+      "address": "0xe45a355d9e9cad2ad85f2d03e3ee3102a036acf0",
+      "usd_price": "0.18999536049976773",
+      "price_change_24h": -0.05942260390289681,
+      "volume_24h": 1190228.4048105269
+    },
+    {
+      "symbol": "neet",
+      "name": "NotInEmploymentEducationTraining",
+      "chain": "solana",
+      "address": "Ce2gx9KGXJ6C9Mp5b5x1sn9Mg87JwEbrQby4Zqo3pump",
+      "usd_price": "0.01898262569823491",
+      "price_change_24h": 0.016388417052169365,
+      "volume_24h": 990339.6956483455
+    },
+    {
+      "symbol": "VVV",
+      "name": "Venice Token",
+      "chain": "base",
+      "address": "0xacfe6019ed1a7dc6f7b508c02d1b04ec88cc21bf",
+      "usd_price": "23.72916336035234",
+      "price_change_24h": 0.06423239225576821,
+      "volume_24h": 36558229.79348334
+    },
+    {
+      "symbol": "METAc",
+      "name": "Meta Platforms Inc. (Coinbase Tokenized Stock)",
+      "chain": "base",
+      "address": "0xb2000000000000000000008bc8786b856e61707c",
+      "usd_price": "619.2776840347357",
+      "price_change_24h": -0.010204223764442393,
+      "volume_24h": 8037585.310937608
+    }
+  ]
+}

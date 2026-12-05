@@ -31,11 +31,17 @@ mood rules are in `pulse_companion_model.h`, tested by `host/companion.cpp`:
 
 | Mood | When |
 |---|---|
-| Lost | no Wi-Fi saved; a tap opens Wi-Fi setup |
-| Sleepy | not connected, or the trending reading is stale |
+| Happy (playing) | nothing live to show (no Wi-Fi, no key, a captive portal, a failed fetch): it invites play, "Offline. Let's play! / Tap Guess, Spin or Party" |
+| Lost | no Wi-Fi saved, in a build without games; a tap opens Wi-Fi setup |
+| Sleepy | not connected, or the trending reading is stale, while it still has readings to show |
 | Curious | asking OpenSea with nothing to show yet |
 | Happy / Worried | the portfolio's 24h change is up / down, or the top trending token's when there is no portfolio |
 | Content | anything else |
+
+The firmware always has games, so with nothing live the companion is glad to play rather than lost.
+A tap then steps through the invitations (Guess, the dated snapshot in Explore, and with no network
+saved, "Tap the glass below me" for Wi-Fi). It never quotes a snapshot number: those are Explore's
+to show, labelled.
 
 There are four faces in `pulse_face.{h,cpp}`, and each draws every mood: Halo (the default, a
 glowing ring and capsule eyes), Visor (a small robot with LED eyes), Pixel (eight-bit sprites on a
@@ -48,9 +54,10 @@ Home has these controls:
 
 - The gear opens Settings (`pulse_settings`), with rows for Face and Wallets.
 - Explore (from the companion's header) lists trending tokens, the portfolio and Wi-Fi settings.
+- Guess, beside Explore, opens Floor Guess (below).
 - Spin opens the fidget wheel (below).
 - Party opens party mode, which borrows the radio for ESP-NOW. Wi-Fi and the feed wait while it
-  runs.
+  runs. Its Practice button plays the same game against three computer players instead.
 - Holding empty glass opens Wi-Fi setup. Holding the battery chip asks to power off; the
   confirmation draws on LVGL's top layer so it appears over any screen.
 
@@ -66,6 +73,29 @@ Explore re-renders only for a new snapshot and waits while a finger is down or a
 Requests and response readers are shared with the Cardputer in `opensea/core/`, and formatting in
 `platform/common/` (`display_format.h`, `freshness.h`). `sim esp32` runs the host tests over every
 recorded response in `opensea/fixtures/`.
+
+### Floor Guess
+
+Higher or lower by touch (`pulse_floor.{h,cpp}`), with the rules the Cardputer uses
+(`apps/games/floor_rules.h`). One card shows its 24h volume or 24h move, the other is face down, and
+Higher or Lower (two 158 by 64 px buttons, about 12 by 5 mm) is the call. A right call turns the
+card, chirps, and deals the next a second later; a wrong one ends the streak. The verdict is judged on
+the printed strings, and a pair that prints the same is never dealt. The best streak is kept in NVS
+(`floor/best`). The deck is the live trending list when one has landed, otherwise all 20 snapshot
+tokens, shuffled, and a game keeps its deck: a list that lands mid streak waits for the next game.
+The footer says which: "Live trending on OpenSea" or "Snapshot Dec 5, not live". The deck and game
+are `pulse_floor_model.h`, tested by `host/offline.cpp`.
+
+### Party practice
+
+Practice, beside Host a room on the Party menu, seats the unit as host of a room of three computer
+players: `party::SimRoom` from `apps/party/party_bots.h`, the same bots the simulators and
+`party_test.cpp` play against, over the real protocol and rules. In practice `party_radio::begin()`
+opens no ESP-NOW link and `pulse_party::holdsRadio()` is false, so Wi-Fi and the feed keep running.
+Every practice screen says "Practice with bots". Opening the Party menu still starts ESP-NOW to list
+rooms nearby; Practice gives the radio back before the bots start, and Leave returns to the real
+room list. The room is about 4 KB, placed in PSRAM, plus three bots of about 3.5 KB each in one
+vector (large enough that the core's malloc puts it in PSRAM too) and their in-flight frames.
 
 ### Wi-Fi and the feed
 
@@ -92,14 +122,25 @@ letters, digits, `_`, `-` and `.` are allowed, with no `..` and no leading or tr
 
 ### When Wi-Fi or the API is down
 
-- No network saved: the companion is Lost and a tap opens Wi-Fi setup.
+With no live list (no key, no network, a captive portal, a failed first fetch, or before the first
+list lands), Explore, the ambient rotation and Spin show the dated trending snapshot
+(`opensea/core/snapshot.h`, `pulse_offline.h`) instead of a warning card. Explore's subtitle says
+why and whose day it is ("No Wi-Fi / Snapshot Dec 5, not live"), a snapshot token's page says
+"Snapshot Dec 5 | not live" and "Price on Dec 5", and the ambient rotation keeps its status slot
+beside the rows. The first live list replaces the snapshot. A live reading already open is never
+overwritten by the snapshot's older one. The portfolio has no snapshot: offline its Explore page
+says what it needs ("Needs Wi-Fi" or "Needs an OpenSea key") and points at the games.
+
+- No network saved: the companion invites play, and the glass around it opens Wi-Fi setup.
 - Wi-Fi joined but no OpenSea response: Wi-Fi association is tracked separately from an OpenSea
-  response, so a connected radio alone is never shown as working internet. The companion is Sleepy.
+  response, so a connected radio alone is never shown as working internet. With nothing fetched the
+  companion invites play; with old readings it is Sleepy.
 - A stale reading: the companion is Sleepy, Explore labels the data "Offline / stale", and cached
   readings show their age.
 - Some wallets failed: the portfolio shows its coverage ("5 of 6") instead of dropping the missing
   wallet. Previous totals are cleared when the address list changes.
-- Nothing fetched yet: the fidget wheel uses a fixed set labelled "Offline pick".
+- Nothing fetched yet: the fidget wheel spins the snapshot's tokens, and a landed slice reads
+  "Dec 5: $408.70 -0.01%".
 
 ### The desk charm
 
@@ -453,4 +494,4 @@ corner radius; whether the keypad and text sizes suit a real hand.
 Not known: free heap and the worker's stack with Wi-Fi and TLS under load over hours; whether the
 CST820 accepts the burst read; why the boot tearing probe counted 18 transitions where 34 to 36 were
 expected; the AXP2101 power-off and wake behaviour; battery runtime; captive portals and phone
-hotspots.
+hotspots; heap use of a practice party over a whole game on a unit (measured only on a desktop).

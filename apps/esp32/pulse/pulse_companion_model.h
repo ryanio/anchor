@@ -57,6 +57,15 @@ struct Inputs {
 
 	/* The age of the newest reading, already worded ("4m ago"). */
 	const char *age = nullptr;
+
+	/*
+	 * The unit has games that need no network (Floor Guess, Spin, Party practice). With nothing live
+	 * to report, the companion then invites play instead of reading as a fault: no internet at a
+	 * venue is the normal case, not an error. `snapshotDay` ("Dec 5") is the offline snapshot's day,
+	 * for the line that points at it in Explore.
+	 */
+	bool games = false;
+	const char *snapshotDay = nullptr;
 };
 
 namespace detail {
@@ -66,11 +75,21 @@ inline bool has(const char *text)
 	return text != nullptr && text[0] != '\0' && strcmp(text, "--") != 0;
 }
 
+/* Nothing live to say, and games to offer instead. Not while a first fetch is in flight. */
+inline bool playing(const Inputs &in)
+{
+	const bool portfolio = in.havePortfolio && has(in.total);
+	const bool trending = in.haveTrending && has(in.topSymbol);
+	return in.games && !portfolio && !trending && !(in.online && in.fetching);
+}
+
 }  // namespace detail
 
-/* One mood for the inputs. Earlier rules win: a unit with no Wi-Fi is lost whatever it remembers. */
+/* One mood for the inputs. Earlier rules win: a unit with no Wi-Fi is lost whatever it remembers,
+ * unless it has games to offer, when it is glad to play. */
 inline Mood moodFor(const Inputs &in)
 {
+	if (detail::playing(in)) return Mood::Happy;
 	if (!in.wifiConfigured) return Mood::Lost;
 	if (!in.online || in.stale) return Mood::Sleepy;
 	if (in.fetching && !in.havePortfolio && !in.haveTrending) return Mood::Curious;
@@ -89,6 +108,7 @@ inline Mood moodFor(const Inputs &in)
  */
 inline size_t lineCount(const Inputs &in)
 {
+	if (detail::playing(in)) return 2 + (detail::has(in.snapshotDay) ? 1 : 0) + (in.wifiConfigured ? 0 : 1);
 	if (!in.wifiConfigured || !in.online) return 1;
 	size_t count = 0;
 	if (in.havePortfolio && detail::has(in.total)) count++;
@@ -104,6 +124,25 @@ inline void line(const Inputs &in, size_t index, char *out, size_t n)
 {
 	if (out == nullptr || n == 0) return;
 	out[0] = '\0';
+	if (detail::playing(in)) {
+		/* Each line fits the panel's one 24 px line over one 20 px line. */
+		size_t which = index % lineCount(in);
+		if (which == 0) {
+			snprintf(out, n, "%s\nTap Guess, Spin or Party.",
+			         in.wifiConfigured ? "Offline. Let's play!" : "No Wi-Fi? Let's play!");
+			return;
+		}
+		if (which == 1) {
+			snprintf(out, n, "Higher or lower?\nTap Guess to play.");
+			return;
+		}
+		if (which == 2 && detail::has(in.snapshotDay)) {
+			snprintf(out, n, "Snapshot from %s\nis in Explore.", in.snapshotDay);
+			return;
+		}
+		snprintf(out, n, "Want Wi-Fi?\nTap the glass below me.");
+		return;
+	}
 	if (!in.wifiConfigured) {
 		snprintf(out, n, "I need Wi-Fi.\nTap me to set it up.");
 		return;

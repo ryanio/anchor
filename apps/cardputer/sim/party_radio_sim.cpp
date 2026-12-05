@@ -23,6 +23,20 @@ namespace party_radio {
 namespace {
 party::SimRoom *room = nullptr;
 uint32_t clock_ms = 0;
+// Practice ([P] in the party menu) always seats the unit as host of a room the bots join, whatever
+// ANCHOR_PARTY_SIM says, which is what the unit's own practice does. The flag is kept so the screens
+// that say "Practice" say it only when it was asked for.
+bool practice = false;
+}  // namespace
+
+void setPractice(bool on)
+{
+	practice = on;
+}
+
+bool practicing()
+{
+	return practice;
 }
 
 bool begin()
@@ -30,7 +44,9 @@ bool begin()
 	delete room;
 	room = new party::SimRoom();
 	clock_ms = millis();
-	room->begin(party::SimRoom::sceneNamed(getenv("ANCHOR_PARTY_SIM")), clock_ms);
+	room->begin(practice ? party::SimRoom::Scene::Hosting
+	                     : party::SimRoom::sceneNamed(getenv("ANCHOR_PARTY_SIM")),
+	            clock_ms);
 	return true;
 }
 

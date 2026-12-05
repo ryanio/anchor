@@ -9,7 +9,7 @@
 /*
  * A wheel to flick. Drag it round with a finger and let go, or tap it for a random spin; it coasts,
  * slows, ticks past each line and settles on one slice, which is one of the trending tokens the feed
- * already has (or, with nothing fetched yet, one of a fixed set of offline picks, labelled as such).
+ * already has (or, offline, one of the dated snapshot's, labelled with its day).
  *
  * It fetches nothing and decides nothing about money: the price and change it shows are the feed's
  * formatted strings, copied when the feed refreshes.
@@ -24,8 +24,9 @@ void begin();
 void open();
 bool active();
 
-/* The latest trending tokens. Copied; safe to call every refresh. */
-void setItems(const pulse_feed_view::Token *tokens, size_t count);
+/* The latest trending tokens. Copied; safe to call every refresh. `snapshot` says they are the dated
+ * offline snapshot rather than a live list, and the wheel labels them with its day. */
+void setItems(const pulse_feed_view::Token *tokens, size_t count, bool snapshot = false);
 
 }  // namespace pulse_fidget
 

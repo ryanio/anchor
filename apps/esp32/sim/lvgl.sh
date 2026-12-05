@@ -129,7 +129,7 @@ fi
 # over the sketch and the shims is cheaper than a build system and honest about what the inputs are.
 needs_build=1
 if [ -x "$binary" ]; then
-	newer="$(find "$here/src" "$sketch" "$platform/src" "$platform_sim" "$root/platform/common" "$root/opensea/core" "$root/apps/party" -type f -newer "$binary" -print -quit 2>/dev/null || true)"
+	newer="$(find "$here/src" "$sketch" "$platform/src" "$platform_sim" "$root/platform/common" "$root/opensea/core" "$root/apps/party" "$root/apps/games" -type f -newer "$binary" -print -quit 2>/dev/null || true)"
 	if [ -z "$newer" ] && [ ! "$lvgl_archive" -nt "$binary" ] && [ ! "${BASH_SOURCE[0]}" -nt "$binary" ]; then needs_build=0; fi
 fi
 
@@ -166,6 +166,7 @@ if [ "$needs_build" = "1" ]; then
 		"$sketch/pulse_fidget.cpp" \
 		"$sketch/pulse_example.cpp" \
 		"$sketch/pulse_party.cpp" \
+		"$sketch/pulse_floor.cpp" \
 		"$here/src/party_radio_sim.cpp" \
 		"$lvgl_archive" \
 		-lm

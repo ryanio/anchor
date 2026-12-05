@@ -10,6 +10,7 @@
 #include "pulse_charm.h"
 #include "pulse_charm_model.h"
 #include "pulse_design.h"
+#include "pulse_offline.h"
 
 namespace pulse_fidget {
 namespace {
@@ -56,8 +57,12 @@ size_t itemCount = 0;
 /* What the feed last offered. The wheel takes it when it is next opened, never mid-spin. */
 Item incoming[MAX_ITEMS];
 size_t incomingCount = 0;
+/* Whether those are the dated snapshot (`pulse_offline.h`) rather than a live list. */
+bool itemsSnapshot = false;
+bool incomingSnapshot = false;
 
-/* With nothing from the feed yet. Labelled "Offline pick" on screen, so nobody reads them as data. */
+/* With no rows at all, not even the snapshot's. Labelled "Offline pick" on screen, so nobody reads
+ * them as data. */
 const char *const FALLBACK[] = {"gm", "WAGMI", "HODL", "Touch grass", "Wen moon", "Ser", "LFG", "Few"};
 constexpr size_t FALLBACK_COUNT = sizeof(FALLBACK) / sizeof(FALLBACK[0]);
 
@@ -199,11 +204,14 @@ void describe(int slice, bool landed)
 	}
 	const Item &item = items[slice];
 	setTextIfChanged(head, item.symbol);
+	/* A snapshot price is a day's reading, and says which day before the number. */
+	char day[16] = "";
+	if (itemsSnapshot) snprintf(day, sizeof(day), "%s: ", pulse_offline::snapshotDay());
 	if (landed) {
-		snprintf(text, sizeof(text), "%s  %s", item.price, item.change);
+		snprintf(text, sizeof(text), "%s%s  %s", day, item.price, item.change);
 		setTextColourIfChanged(sub, item.positive ? colour::good : colour::bad);
 	} else {
-		snprintf(text, sizeof(text), "%s", item.price);
+		snprintf(text, sizeof(text), "%s%s", day, item.price);
 		setTextColourIfChanged(sub, colour::ink_dim);
 	}
 	setTextIfChanged(sub, text);
@@ -348,6 +356,7 @@ void populate()
 	if (populated || screen == nullptr) return;
 	populated = true;
 	itemCount = incomingCount;
+	itemsSnapshot = incomingSnapshot;
 	for (size_t i = 0; i < itemCount; i++) items[i] = incoming[i];
 	if (spinner.segments() != sliceCount()) spinner = Spinner(sliceCount());
 
@@ -378,7 +387,15 @@ void populate()
 	lv_label_set_long_mode(head, LV_LABEL_LONG_DOT);
 	lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
 	lv_label_set_text(head, wheel != nullptr ? "Flick the wheel" : "No room for the wheel");
-	lv_label_set_text(sub, wheel != nullptr ? "or tap it for a random spin" : "");
+	char hint[48];
+	if (wheel == nullptr) {
+		hint[0] = '\0';
+	} else if (itemsSnapshot && !offline()) {
+		snprintf(hint, sizeof(hint), "Tokens from the %s snapshot", pulse_offline::snapshotDay());
+	} else {
+		snprintf(hint, sizeof(hint), "or tap it for a random spin");
+	}
+	lv_label_set_text(sub, hint);
 
 	paintedAt = -1000;
 	shownSlice = spinner.segmentAt();
@@ -419,7 +436,7 @@ bool active()
 	return screen != nullptr && lv_screen_active() == screen;
 }
 
-void setItems(const pulse_feed_view::Token *tokens, size_t count)
+void setItems(const pulse_feed_view::Token *tokens, size_t count, bool snapshot)
 {
 	size_t next = 0;
 	for (size_t i = 0; tokens != nullptr && i < count && next < MAX_ITEMS; i++) {
@@ -432,6 +449,7 @@ void setItems(const pulse_feed_view::Token *tokens, size_t count)
 	}
 	/* Taken by `populate()`, so the wheel never re-cuts itself under a finger. */
 	incomingCount = next;
+	incomingSnapshot = snapshot;
 }
 
 }  // namespace pulse_fidget

@@ -6,6 +6,7 @@
 #include "art.h"
 #include "brand_palette.h"
 #include "motion.h"
+#include "snapshot_rows.h"
 #include "standalone.h"
 #include "ui.h"
 #include "view.h"
@@ -49,7 +50,11 @@ constexpr int SEGS_MAX = 6;
 // row somebody is looking at is always one of them however long the real list is. The strip under
 // the rows counts against the true total the host sent, not against what survived the window, which
 // is the difference between a panel that says "4 of 23" and one that quietly says "4 of 12".
-constexpr int ROWS_MAX = 12;
+// Twenty, not twelve, so the offline snapshot (snapshot_rows.h) fits whole: a list that kept twelve
+// of twenty rows would be a partial answer drawn as the whole one. One browse slot exists, so the
+// eight extra rows cost about 350 bytes once.
+constexpr int ROWS_MAX = 20;
+static_assert(ROWS_MAX >= (int)snapshot_rows::COUNT, "the browse list must hold the whole snapshot");
 constexpr int LINES_MAX = 8;
 
 enum Kind : uint8_t { KIND_NONE, KIND_TILE, KIND_BAR, KIND_LIST, KIND_DETAIL };
@@ -585,8 +590,15 @@ void drawStandaloneIntro()
 	ui::clip("open source, no wallet here", ui::W / 2, 50, ui::W - 12, palette[INK],
 	         palette[GROUND], textdatum_t::top_center);
 	g.setFont(&fonts::Font0);
-	ui::clip("trending tokens, live from OpenSea", ui::W / 2, 76, ui::W - 12, palette[INK_DIM],
-	         palette[GROUND], textdatum_t::top_center);
+	// A build with no key will never be live, so it does not promise to be: it browses the snapshot.
+	char tagline[40];
+	if (standalone::state().status == standalone::Status::Disabled) {
+		snprintf(tagline, sizeof(tagline), "trending tokens, snapshot %s", snapshot_rows::date());
+	} else {
+		snprintf(tagline, sizeof(tagline), "trending tokens, live from OpenSea");
+	}
+	ui::clip(tagline, ui::W / 2, 76, ui::W - 12, palette[INK_DIM], palette[GROUND],
+	         textdatum_t::top_center);
 	ui::clip("hack it: github.com/ryanio/anchor", ui::W / 2, 90, ui::W - 12, palette[INK_DIM],
 	         palette[GROUND], textdatum_t::top_center);
 	ui::clip("any key starts", ui::W / 2, 106, ui::W - 12, palette[LINE], palette[GROUND],
@@ -635,6 +647,51 @@ standalone::Token browseToken;
 // stops when the token drops off, so a reading kept after it left the list keeps its own age.
 uint32_t browseTokenAt = 0;
 bool browseTokenDated = false;
+// The open token came from the dated snapshot, not a live list. It stays a snapshot reading until it
+// is closed, even if a live list lands meanwhile: its price was never live, and the strip says so.
+bool browseFromSnapshot = false;
+
+// With no live list (no key, no Wi-Fi, still joining, or a fetch that failed before any list landed)
+// the browse list is the dated snapshot instead of an empty screen. The first live list replaces it.
+bool snapshotShown()
+{
+	return standalone::tokenCount == 0;
+}
+
+size_t listCount()
+{
+	return snapshotShown() ? snapshot_rows::COUNT : standalone::tokenCount;
+}
+
+const standalone::Token &listRow(size_t i)
+{
+	return snapshotShown() ? snapshot_rows::rows()[i] : standalone::tokens[i];
+}
+
+// Why the list is the snapshot, in the room the strip leaves after "snapshot Dec 5": the state's own
+// sentence when it fits, a shorter one of the same meaning when it does not. Compiled-in strings only.
+const char *snapshotReason(const standalone::State &st)
+{
+	constexpr size_t ROOM = 23;
+	if (st.reason != nullptr && strlen(st.reason) <= ROOM) {
+		return st.reason;
+	}
+	switch (st.status) {
+	case standalone::Status::Disabled:
+		return "no key in this build";
+	case standalone::Status::NoCredentials:
+		return "no wi-fi: open Setup";
+	case standalone::Status::Joining:
+		return "joining wi-fi";
+	case standalone::Status::Fetching:
+		return "asking OpenSea";
+	case standalone::Status::Failed:
+		return "live fetch failed";
+	case standalone::Status::Online:
+		return "waiting for live";
+	}
+	return "offline";
+}
 
 // The body, held across frames rather than built on the stack, because `drawList` keeps its scroll
 // position in `Slot::top` and a slot rebuilt every frame is a list that snaps back to the top under
@@ -706,8 +763,9 @@ void buildTrendingRows(Slot &s, const standalone::State &st)
 	// The same row the host's browse list draws — label the symbol, value the price, tone the
 	// direction of the day. Not the change percentage: that is what Overview is one keypress away
 	// for, and a row carrying both is a row with no room for a name.
-	for (size_t i = 0; i < standalone::tokenCount && s.rowCount < ROWS_MAX; i++) {
-		const standalone::Token &t = standalone::tokens[i];
+	const size_t count = listCount();
+	for (size_t i = 0; i < count && s.rowCount < ROWS_MAX; i++) {
+		const standalone::Token &t = listRow(i);
 		Row &r = pushRow(s);
 		takeText(r.label, sizeof(r.label), t.symbol[0] != '\0' ? t.symbol : t.name);
 		takeText(r.value, sizeof(r.value), t.price);
@@ -743,7 +801,13 @@ void buildOverview(Slot &s)
 	takeText(s.badge, sizeof(s.badge), BROWSE_FACETS[0]);
 	// The keys this device actually has, on the surface they act on. A Cardputer handed to somebody
 	// at a venue comes with no manual, and neither tab nor backspace is a gesture anyone guesses.
-	takeText(s.caption, sizeof(s.caption), "[tab] Holders, Activity  [del] back");
+	if (browseFromSnapshot) {
+		char caption[48];
+		snprintf(caption, sizeof(caption), "recorded %s, not live  [del] back", snapshot_rows::date());
+		takeText(s.caption, sizeof(s.caption), caption);
+	} else {
+		takeText(s.caption, sizeof(s.caption), "[tab] Holders, Activity  [del] back");
+	}
 
 	// The same four readings `tokenOverviewLines` draws host side, in the same order. A second
 	// opinion about what a token's summary is would be how one of the two quietly starts reporting a
@@ -774,6 +838,11 @@ void buildOverview(Slot &s)
 
 void buildHolders(Slot &s)
 {
+	// The snapshot recorded prices, not holders, and with no network there is nothing to ask.
+	if (browseFromSnapshot) {
+		setReason(s, {standalone::Status::Online, "the snapshot has prices only"});
+		return;
+	}
 	const standalone::Detail &d = standalone::detail();
 	// The refusal, before a single row is read. `d` holds one item's worth of depth, and between
 	// opening a second token and its fetch landing it still holds the first token's.
@@ -806,6 +875,10 @@ void buildHolders(Slot &s)
 
 void buildActivity(Slot &s)
 {
+	if (browseFromSnapshot) {
+		setReason(s, {standalone::Status::Online, "the snapshot has prices only"});
+		return;
+	}
 	const standalone::Detail &d = standalone::detail();
 	if (!depthIsOurs()) {
 		setReason(s, {standalone::Status::Fetching, "asking OpenSea what just traded"});
@@ -916,6 +989,15 @@ void drawBrowseStrip(const standalone::State &st, bool bodyHasRows)
 		Seg &facet = s.segs[s.segCount++];
 		takeText(facet.text, sizeof(facet.text), BROWSE_FACETS[browseFacet]);
 		facet.color = palette[INK];
+		if (browseFromSnapshot) {
+			// Where its numbers came from instead of an age, in the warning colour: they were
+			// recorded on that day and are not live. The price is on Overview, one key away.
+			Seg &when = s.segs[s.segCount++];
+			snprintf(when.text, sizeof(when.text), "snapshot %s", snapshot_rows::date());
+			when.color = palette[WARNING];
+			drawBar(s);
+			return;
+		}
 		// The price rather than the chain, which Overview already carries as a reading. Somebody two
 		// facets deep in a holder list has left every number about the token itself behind, and the
 		// price is the one worth keeping in front of them.
@@ -936,6 +1018,13 @@ void drawBrowseStrip(const standalone::State &st, bool bodyHasRows)
 			}
 			when.color = stale ? palette[WARNING] : palette[INK_DIM];
 		}
+	} else if (snapshotShown()) {
+		// The snapshot list: its date first, so no reason can clip it, then why it is not live.
+		snprintf(first.text, sizeof(first.text), "snapshot %s", snapshot_rows::date());
+		first.color = palette[WARNING];
+		Seg &why = s.segs[s.segCount++];
+		takeText(why.text, sizeof(why.text), snapshotReason(st));
+		why.color = st.status == standalone::Status::Failed ? palette[WARNING] : palette[INK_DIM];
 	} else if (st.status == standalone::Status::Online) {
 		takeText(first.text, sizeof(first.text), "trending");
 		first.color = palette[ACCENT];
@@ -983,6 +1072,9 @@ void drawBrowseStrip(const standalone::State &st, bool bodyHasRows)
 // rather than picking up whichever token inherited its row.
 void refreshBrowseToken()
 {
+	if (browseFromSnapshot) {
+		return;
+	}
 	for (size_t i = 0; i < standalone::tokenCount; i++) {
 		if (standalone::sameTokenIdentity(standalone::tokens[i], browseToken)) {
 			browseToken = standalone::tokens[i];
@@ -1160,6 +1252,7 @@ void enter()
 	// starting again; a facet of a token they opened five minutes ago is not where they left off,
 	// it is a screen they have to work out.
 	browseOpen = false;
+	browseFromSnapshot = false;
 	browseSel = 0;
 	browseFacet = 0;
 	browseReset();
@@ -1227,19 +1320,25 @@ void tick()
 // can type without leaving the view) does the same.
 bool browseKey(const view::Key &k)
 {
-	const int rows = (int)standalone::tokenCount;
+	const int rows = (int)listCount();
 
 	if (k.enter) {
 		if (browseOpen) {
 			browseOpen = false;
 			standalone::closeDetail();
 		} else if (rows > 0 && browseSel < rows) {
-			browseToken = standalone::tokens[browseSel];
-			browseTokenDated = standalone::listFetchedAt(browseTokenAt);
-			// Asked for here, fetched in `standalone::tick()` once the key is back up: a fetch
-			// started under a held key is a fetch that eats the next keypress, which is flint's own
-			// rule and the reason this only ever records the intent.
-			standalone::openDetail((size_t)browseSel);
+			browseToken = listRow((size_t)browseSel);
+			browseFromSnapshot = snapshotShown();
+			if (browseFromSnapshot) {
+				// A snapshot row opens on what the snapshot holds and asks the network nothing.
+				browseTokenDated = false;
+			} else {
+				browseTokenDated = standalone::listFetchedAt(browseTokenAt);
+				// Asked for here, fetched in `standalone::tick()` once the key is back up: a fetch
+				// started under a held key is a fetch that eats the next keypress, which is flint's
+				// own rule and the reason this only ever records the intent.
+				standalone::openDetail((size_t)browseSel);
+			}
 			browseOpen = true;
 			browseFacet = 0;
 		}
