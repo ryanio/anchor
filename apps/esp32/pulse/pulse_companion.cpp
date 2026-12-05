@@ -54,6 +54,7 @@ lv_timer_t *delight = nullptr;
 Action exploreAction = nullptr;
 Action wifiAction = nullptr;
 Action fidgetAction = nullptr;
+Action partyAction = nullptr;
 
 pulse_face::Style style = pulse_face::Style::Halo;
 Pose pose;
@@ -330,15 +331,21 @@ void onFidget(lv_event_t *)
 	if (fidgetAction != nullptr) fidgetAction();
 }
 
+void onParty(lv_event_t *)
+{
+	if (partyAction != nullptr) partyAction();
+}
+
 }  // namespace
 
 /* ---------------------------------------------------------------------------------------- build -- */
 
-void begin(Action openExplore, Action openWifi, Action openFidget)
+void begin(Action openExplore, Action openWifi, Action openFidget, Action openParty)
 {
 	exploreAction = openExplore;
 	wifiAction = openWifi;
 	fidgetAction = openFidget;
+	partyAction = openParty;
 }
 
 namespace {
@@ -450,6 +457,14 @@ void populate()
 		lv_obj_t *spin = makeButton(stage, space::md + space::lg, PANEL_H - INSET - BATTERY_H, SPIN_W,
 		                            BATTERY_H, "Spin", type::label());
 		lv_obj_add_event_cb(spin, onFidget, LV_EVENT_CLICKED, nullptr);
+	}
+	/* Party, bottom centre, in the gap between Spin and the battery chip. */
+	if (partyAction != nullptr) {
+		constexpr int32_t PARTY_W = 76;
+		constexpr int32_t PARTY_X = space::md + space::lg + SPIN_W + 6;
+		lv_obj_t *party = makeButton(stage, PARTY_X, PANEL_H - INSET - BATTERY_H, PARTY_W, BATTERY_H,
+		                             "Party", type::label());
+		lv_obj_add_event_cb(party, onParty, LV_EVENT_CLICKED, nullptr);
 	}
 
 	/* Breathing, forever, eased at both ends so it never looks like a stutter. */

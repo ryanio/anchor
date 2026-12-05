@@ -47,6 +47,7 @@
 #include "pulse_charm.h"
 #include "pulse_example.h"
 #include "pulse_fidget.h"
+#include "pulse_party.h"
 #include "pulse_imu.h"
 #include "pulse_audio.h"
 
@@ -903,7 +904,8 @@ void setup() {
   pulse_ui::onExplore(pulse_explore::open);
   pulse_fidget::begin();
   pulse_example::begin();
-  pulse_companion::begin(pulse_explore::open, pulse_wifi::open, pulse_fidget::open);
+  pulse_party::begin();
+  pulse_companion::begin(pulse_explore::open, pulse_wifi::open, pulse_fidget::open, pulse_party::open);
   pulse_settings::begin(pulse_wifi::open);
   /* A face is offered once, after the first network joins, and never again once one is chosen. */
   pulse_wifi::afterJoin([] {
@@ -942,7 +944,11 @@ void loop() {
    * network cannot freeze the panel. That guarantee is the reason the module was written that way;
    * see `app/feed.h`.
    */
-  pulse_wifi::tick();
+  /* Party mode borrows the radio for ESP-NOW on one fixed channel, so Wi-Fi and the feed wait until
+   * it closes; `pulse_wifi` reconnects on its own after that. */
+  const bool partying = pulse_party::active();
+  if (!partying) pulse_wifi::tick();
+  pulse_party::tick(millis());
 
   /* Polls the PMU on its own slow beat; the battery reading is the only thing on this panel that
    * comes from the board rather than from the network. */
@@ -950,8 +956,10 @@ void loop() {
   pulse_ui::setBattery(pulse_power::state());
   pulse_charm::tick(millis(), pulse_power::state());
 
-  feed::tick(pulse_wifi::configured(), pulse_wifi::connected(), pulse_wifi::active(),
-             pulse_wifi::revision());
+  if (!partying) {
+    feed::tick(pulse_wifi::configured(), pulse_wifi::connected(), pulse_wifi::active(),
+               pulse_wifi::revision());
+  }
   /*
    * Nothing touches the ambient screen while Wi-Fi setup is up.
    *
