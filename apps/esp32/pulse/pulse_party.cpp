@@ -35,7 +35,7 @@ using party::RoomView;
 using party::SeatView;
 
 enum class Mode : uint8_t { Menu, Hosting, Joined };
-enum class Pending : uint8_t { None, Close, Menu };
+enum class Pending : uint8_t { None, Close, Menu, Practice };
 
 constexpr const char *STORE = "party";
 constexpr const char *AVATAR_KEY = "avatar";
@@ -45,6 +45,8 @@ lv_obj_t *previous = nullptr;
 bool populated = false;
 bool opened = false;
 bool radioUp = false;
+/* In a practice room: computer players from `party_bots.h`, no ESP-NOW, Wi-Fi left alone. */
+bool practice = false;
 Pending pending = Pending::None;
 
 Mode mode = Mode::Menu;
@@ -154,6 +156,25 @@ void backToMenu()
 	mode = Mode::Menu;
 }
 
+/* Bring up the room's radio: the bots for practice, ESP-NOW otherwise. */
+void startRadio(bool bots)
+{
+	party_radio::end();
+	party_radio::setPractice(bots);
+	practice = bots;
+	radioUp = party_radio::begin();
+	uid = radioUp ? party_radio::selfId() : 0;
+	player.begin(uid, avatar, party::Device::Amoled, now_ms);
+}
+
+/* Practice: this unit hosts, three computer players join, and nothing goes over the air. */
+void startPractice()
+{
+	if (mode != Mode::Menu) return;
+	startRadio(true);
+	startHosting();
+}
+
 /* --------------------------------------------------------------------------------- the events -- */
 
 void onBack(lv_event_t *)
@@ -169,6 +190,12 @@ void onToMenu(lv_event_t *)
 void onHost(lv_event_t *)
 {
 	startHosting();
+	pulse_audio::play(pulse_audio::Chirp::Tap);
+}
+
+void onPractice(lv_event_t *)
+{
+	pending = Pending::Practice;
 	pulse_audio::play(pulse_audio::Chirp::Tap);
 }
 
@@ -272,6 +299,12 @@ void dot(lv_obj_t *parent, int32_t x, int32_t y, int32_t size, uint8_t a, bool l
 void deckLine(int32_t y)
 {
 	char deck[48];
+	if (practice) {
+		/* A practice room says so on every screen, so nobody mistakes the bots for people nearby. */
+		snprintf(deck, sizeof(deck), "Practice with bots, deck %s", party::DATASET_DATE);
+		centred(type::caption(), colour::warn, y, deck);
+		return;
+	}
 	snprintf(deck, sizeof(deck), "Deck: %s", party::DATASET_LABEL);
 	centred(type::caption(), colour::ink_faint, y, deck);
 }
@@ -298,11 +331,16 @@ void buildMenu()
 	lv_obj_set_style_text_color(hint, hex(colour::ink_faint), LV_PART_MAIN);
 	lv_obj_align(hint, LV_ALIGN_RIGHT_MID, -space::md, 0);
 
+	/* Practice beside Host: a whole game against computer players, with no other unit and no
+	 * network, which is what a table with one unit (or a hotel with no Wi-Fi) has. */
+	constexpr int32_t PRACTICE_W = 120;
+	constexpr int32_t HOST_W = SAFE_W - PRACTICE_W - space::md; /* 196 */
 	if (radioUp) {
-		button(screen, INSET, 172, SAFE_W, 60, "Host a room", type::heading(), onHost, nullptr, true);
+		button(screen, INSET, 172, HOST_W, 60, "Host a room", type::heading(), onHost, nullptr, true);
 	} else {
-		centred(type::body(), colour::bad, 188, "The radio did not start");
+		label(type::body(), colour::bad, INSET, 190, HOST_W, LV_TEXT_ALIGN_CENTER, "Radio did not start");
 	}
+	button(screen, INSET + HOST_W + space::md, 172, PRACTICE_W, 60, "Practice", type::body(), onPractice);
 
 	label(type::caption(), colour::ink_dim, INSET, 248, SAFE_W / 2, LV_TEXT_ALIGN_LEFT, "ROOMS NEARBY");
 	label(type::caption(), colour::ink_faint, INSET + SAFE_W / 2, 248, SAFE_W / 2, LV_TEXT_ALIGN_RIGHT,
@@ -673,6 +711,7 @@ uint32_t key(const RoomView &v)
 	h = mix(h, (uint32_t)mode);
 	h = mix(h, (uint32_t)player.stage());
 	h = mix(h, radioUp);
+	h = mix(h, practice);
 	if (mode == Mode::Menu) {
 		h = mix(h, avatar);
 		party::RoomInfo rooms[Player::MAX_ROOMS];
@@ -827,6 +866,8 @@ void closeParty()
 {
 	backToMenu();
 	party_radio::end();
+	party_radio::setPractice(false);
+	practice = false;
 	radioUp = false;
 	opened = false;
 	if (lv_screen_active() == screen && previous != nullptr) lv_screen_load(previous);
@@ -847,6 +888,8 @@ void open()
 {
 	if (screen == nullptr || active()) return;
 	now_ms = millis();
+	party_radio::setPractice(false);
+	practice = false;
 	radioUp = party_radio::begin();
 	uid = radioUp ? party_radio::selfId() : 0;
 	avatar = loadAvatar();
@@ -866,6 +909,11 @@ bool active()
 	return opened;
 }
 
+bool holdsRadio()
+{
+	return opened && !practice;
+}
+
 void tick(uint32_t now)
 {
 	if (!opened) return;
@@ -878,6 +926,12 @@ void tick(uint32_t now)
 	if (pending == Pending::Menu) {
 		pending = Pending::None;
 		backToMenu();
+		/* Out of practice and back to the room list, which is the real radio's. */
+		if (practice) startRadio(false);
+	}
+	if (pending == Pending::Practice) {
+		pending = Pending::None;
+		startPractice();
 	}
 	party_radio::tick(now);
 	if (radioUp) pump();

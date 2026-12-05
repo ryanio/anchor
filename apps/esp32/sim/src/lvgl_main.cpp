@@ -45,6 +45,7 @@
 #include "pulse_example.h"
 #include "pulse_fidget.h"
 #include "pulse_party.h"
+#include "pulse_floor.h"
 
 namespace party_radio {
 void simScene(const char *name);
@@ -554,6 +555,7 @@ void usage() {
       "  --fidget            open the fidget wheel after setup\n"
       "  --example           open the template screen (pulse_example) after setup\n"
       "  --party SCENE       open Party after setup with computer players: host, join or hostleft\n"
+      "  --guess             open Floor Guess after setup\n"
       "  --drag X,Y,X2,Y2[,MS]  a finger that moves in a straight line, then lifts\n"
       "  --expect-steady-drag  fail if a drag changes any object's colour, filter or size, or\n"
       "                      scrolls nothing\n"
@@ -586,6 +588,7 @@ int main(int argc, char **argv) {
   bool power_wired = false;
   bool open_fidget = false;
   bool open_party = false;
+  bool open_guess = false;
   bool open_example = false;
   std::string expected_panel;
 
@@ -638,6 +641,8 @@ int main(int argc, char **argv) {
     } else if (strcmp(arg, "--party") == 0 && more) {
       party_radio::simScene(argv[++i]);
       open_party = true;
+    } else if (strcmp(arg, "--guess") == 0) {
+      open_guess = true;
     } else if (strcmp(arg, "--fidget") == 0) {
       open_fidget = true;
     } else if (strcmp(arg, "--example") == 0) {
@@ -762,6 +767,7 @@ int main(int argc, char **argv) {
   if (open_fidget) pulse_fidget::open();
   if (open_example) pulse_example::open();
   if (open_party) pulse_party::open();
+  if (open_guess) pulse_floor::open();
   if (power_wired) printf("sim: %s\n", pulse_power::describe());
 
   if (!quiet) {

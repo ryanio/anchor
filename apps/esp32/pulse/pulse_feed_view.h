@@ -80,7 +80,19 @@ struct Trending {
 	size_t count = 0;
 	uint32_t ageMs = 0;
 	bool everSucceeded = false;
+	/* True when `tokens` are the dated snapshot (`pulse_offline.h`) standing in for a live list that
+	 * has not landed. `status` and `reason` are still the feed's, so a screen can say why. */
+	bool snapshot = false;
 };
+
+/*
+ * With no live rows, point `trending` at the first rows of the dated snapshot and mark it, so every
+ * screen has something to browse offline and knows to label it. A live list (any rows) is left alone.
+ */
+void useSnapshotIfEmpty(Trending &trending);
+
+/* Why there is no live list, in two or three words: "No Wi-Fi", "No OpenSea key". */
+const char *offlineWhy(Status status);
 
 /*
  * Everything about the portfolio half, already formatted.

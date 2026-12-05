@@ -5,6 +5,7 @@
 
 #include "../../../opensea/core/token_identity.h"
 #include "pulse_design.h"
+#include "pulse_offline.h"
 
 namespace pulse_explore {
 namespace {
@@ -14,6 +15,8 @@ struct Row {
 	char symbol[12]{}, name[24]{}, price[16]{}, change[10]{}, volume[16]{};
 	char chain[anchor_identity::CHAIN_MAX]{}, address[anchor_identity::ADDRESS_MAX]{};
 	bool positive = false;
+	/* From the dated snapshot rather than a live list: labelled as such wherever it is shown. */
+	bool snapshot = false;
 };
 enum class Page { List, Token, Portfolio };
 /* Under a two-line subtitle, and under the portfolio's one-line one. Both lists end at 360, above
@@ -32,7 +35,9 @@ pulse_feed_view::Status listState = pulse_feed_view::Status::Joining;
 uint16_t visibleRows = 0;
 char listStatus[96]{}, portfolioStatus[96]{};
 char portfolioTotal[24]{}, portfolioNfts[24]{}, portfolioChange[16]{}, coverage[40]{};
-bool portfolioPositive = false, portfolioPartial = false;
+bool portfolioPositive = false, portfolioPartial = false, portfolioHave = false;
+pulse_feed_view::Status portfolioState = pulse_feed_view::Status::Joining;
+bool listSnapshot = false;
 lv_obj_t *screen = nullptr, *previous = nullptr;
 ChooserView chooser;
 /* Each row is two labels: a large one for the thing being read and a small one that says what it is.
@@ -82,6 +87,39 @@ void describe(char *out, size_t size, pulse_feed_view::Status status, const char
 		         elapsed);
 	} else {
 		snprintf(out, size, "%s", reason != nullptr && reason[0] ? reason : "Waiting for OpenSea");
+	}
+}
+
+/* Why there is no live list, then whose day these rows are, one per line of the two-line subtitle:
+ * "No Wi-Fi" over "Snapshot Dec 5, not live". */
+void describeSnapshot(char *out, size_t size, pulse_feed_view::Status status)
+{
+	snprintf(out, size, "%s\nSnapshot %s, not live", pulse_feed_view::offlineWhy(status),
+	         pulse_offline::snapshotDay());
+}
+
+/* The portfolio has no snapshot: it is somebody's wallets, today, or nothing. So the page says what
+ * it needs, plainly, and points at what works without it. */
+void portfolioEmpty(pulse_feed_view::Status status, const char **big, const char **small)
+{
+	switch (status) {
+		case pulse_feed_view::Status::Disabled:
+			*big = "Needs an OpenSea key";
+			*small = "This unit has none. Floor Guess, Spin and Party all work offline.";
+			return;
+		case pulse_feed_view::Status::NoWallets:
+			*big = "No wallets yet";
+			*small = "Add one in Settings, Wallets.";
+			return;
+		case pulse_feed_view::Status::Fetching:
+		case pulse_feed_view::Status::Online:
+			*big = "Reading wallets";
+			*small = "Asking OpenSea about each address.";
+			return;
+		default:
+			*big = "Needs Wi-Fi";
+			*small = "No live portfolio offline. Floor Guess, Spin and Party still work.";
+			return;
 	}
 }
 
@@ -159,6 +197,13 @@ void render()
 		for (size_t i = 0; i < count; ++i) {
 			// Bound every array field explicitly, including under GCC's fortified snprintf checks.
 			snprintf(text, sizeof(text), "%.11s  %.15s", rows[i].symbol, rows[i].price);
+			/* A long symbol and a sub-cent price do not fit one line, and LVGL would break the price at
+			 * its decimal point ("$0." over "000356"). Break before the price instead. */
+			int32_t room = lv_obj_get_content_width(rowButtons[i]);
+			if (room <= 0) room = SAFE_W - 48;
+			if (lv_text_get_width(text, (uint32_t)strlen(text), type::title(), 0) > room) {
+				snprintf(text, sizeof(text), "%.11s\n%.15s", rows[i].symbol, rows[i].price);
+			}
 			snprintf(detail, sizeof(detail), "%.15s  " LV_SYMBOL_BULLET "  %.9s", rows[i].chain,
 			         rows[i].change);
 			Row2 row;
@@ -181,12 +226,16 @@ void render()
 		const uint64_t elapsed = (uint64_t)selectedAge + (uint32_t)(nowMs - selectedAt);
 		pulse_feed_view::formatAge(elapsed > UINT32_MAX ? UINT32_MAX : (uint32_t)elapsed, age,
 		                           sizeof(age));
-		snprintf(text, sizeof(text), "%s | %s",
-		         selectedPresent && listState == pulse_feed_view::Status::Online ? "OpenSea"
-		         : selectedPresent && listState == pulse_feed_view::Status::Fetching
-		             ? "Refreshing"
-		             : "Saved / stale",
-		         age);
+		if (selected.snapshot) {
+			snprintf(text, sizeof(text), "Snapshot %s | not live", pulse_offline::snapshotDay());
+		} else {
+			snprintf(text, sizeof(text), "%s | %s",
+			         selectedPresent && listState == pulse_feed_view::Status::Online ? "OpenSea"
+			         : selectedPresent && listState == pulse_feed_view::Status::Fetching
+			             ? "Refreshing"
+			             : "Saved / stale",
+			         age);
+		}
 		setTextIfChanged(chooser.subtitle, text);
 		Row2 name;
 		name.big = selected.name;
@@ -195,7 +244,13 @@ void render()
 		line(0, name);
 		Row2 price;
 		price.big = selected.price;
-		price.small = "Price";
+		char priceLabel[32];
+		if (selected.snapshot) {
+			snprintf(priceLabel, sizeof(priceLabel), "Price on %s", pulse_offline::snapshotDay());
+		} else {
+			snprintf(priceLabel, sizeof(priceLabel), "Price");
+		}
+		price.small = priceLabel;
 		price.smallFirst = true;
 		price.bigFont = type::hero();
 		line(1, price);
@@ -226,6 +281,14 @@ void render()
 			gone.bigFont = type::heading();
 			line(5, gone);
 		}
+	} else if (!portfolioHave) {
+		setTextIfChanged(chooser.title, "Portfolio");
+		setTextIfChanged(chooser.subtitle, "Not live right now");
+		Row2 empty;
+		portfolioEmpty(portfolioState, &empty.big, &empty.small);
+		empty.bigFont = type::heading();
+		empty.bigTone = Tone::Warn;
+		line(0, empty);
 	} else {
 		setTextIfChanged(chooser.title, "Portfolio");
 		setTextIfChanged(chooser.subtitle, portfolioStatus);
@@ -374,12 +437,16 @@ void update(const pulse_feed_view::Trending &trending, const pulse_feed_view::Po
 		for (size_t i = 0; i < trending.count && i < CAPACITY; ++i) {
 			Row row;
 			if (readRow(trending.tokens[i], row)) {
+				row.snapshot = trending.snapshot;
 				rows[count++] = row;
 			}
 		}
 	}
+	listSnapshot = trending.snapshot;
 	selectedPresent = false;
 	for (size_t i = 0; i < count; ++i) {
+		/* A live reading is never overwritten by the snapshot's older one for the same token. */
+		if (listSnapshot && !selected.snapshot) break;
 		if (same(selected, rows[i])) {
 			selected = rows[i];
 			selectedPresent = true;
@@ -388,14 +455,20 @@ void update(const pulse_feed_view::Trending &trending, const pulse_feed_view::Po
 			break;
 		}
 	}
-	describe(listStatus, sizeof(listStatus), trending.status, trending.reason,
-	         trending.everSucceeded, trending.ageMs);
+	if (trending.snapshot) {
+		describeSnapshot(listStatus, sizeof(listStatus), trending.status);
+	} else {
+		describe(listStatus, sizeof(listStatus), trending.status, trending.reason,
+		         trending.everSucceeded, trending.ageMs);
+	}
 	describe(portfolioStatus, sizeof(portfolioStatus), portfolio.status, portfolio.reason,
 	         portfolio.everSucceeded, portfolio.ageMs);
 	copy(portfolioTotal, portfolio.total);
 	copy(portfolioNfts, portfolio.nftValue);
 	copy(portfolioChange, portfolio.change);
 	portfolioPositive = portfolio.changePositive;
+	portfolioHave = portfolio.everSucceeded;
+	portfolioState = portfolio.status;
 	portfolioPartial = portfolio.covered < portfolio.configured;
 	snprintf(coverage, sizeof(coverage), "%u of %u wallets", (unsigned)portfolio.covered,
 	         (unsigned)portfolio.configured);

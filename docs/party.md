@@ -6,8 +6,9 @@ ten seconds, the reveal shows both readings and who scored, and after seven roun
 most points wins. Cardputers and Waveshare ESP32 panels play in the same room, over ESP-NOW, with no
 router and no internet.
 
-Every unit deals from the same deck: OpenSea trending tokens recorded on 2026-09-23
-([`opensea/fixtures/trending-2026-09-23.json`](../opensea/fixtures/trending-2026-09-23.json)). The
+Every unit deals from the same deck: OpenSea trending tokens recorded on 2026-12-05
+([`opensea/core/snapshot.h`](../opensea/core/snapshot.h), generated from
+[`opensea/fixtures/trending-2026-12-05.json`](../opensea/fixtures/trending-2026-12-05.json)). The
 date is on screen the whole game, because these are that day's numbers, not today's.
 
 ## Start a room
@@ -31,6 +32,23 @@ from the menu (it is the third card, so `3` jumps to it).
 
 Leave with the Leave button on the ESP32, or Escape on the Cardputer. A host leaving ends the room
 for everyone.
+
+## Practice
+
+One person can play a whole game alone against computer players, with no other unit nearby and no
+network. Practice keeps Wi-Fi as it is and opens no ESP-NOW: the other players are the bots from
+[`apps/party/party_bots.h`](../apps/party/party_bots.h), the same ones the simulators and the host
+tests play, running in memory on the unit. Your unit hosts, three bots join within a second or two,
+and you start the game as a host would. The rules, deck and scoring are the real ones.
+
+- On the Cardputer, press `P` in the Party menu. The lobby says "Practice" and "vs computer";
+  `del` quits back to the menu, and the real radio comes back.
+- On the ESP32, tap Practice on the Party screen.
+
+On the Cardputer, practice takes about 15 KB of heap while it runs (the room and three bots, sized
+from the structs on a desktop) and frees it on quit. That is well inside the 186 KB the TLS
+measurement left free on a unit with no PSRAM, and no TLS session runs while Party is open. Practice
+works when the radio did not start, so it is offered either way.
 
 ## How many players
 
@@ -108,6 +126,8 @@ node scripts/device.ts sim all
 apps/esp32/sim/lvgl.sh --party host --shot /tmp/party --taps "184,200 184,388 100,220"
 # Cardputer
 ANCHOR_PARTY_SIM=join .cache/device/build/platformio/sim-anchor/program --keys "3z1aaaa" --shot /tmp/party
+# Cardputer practice: P in the menu, then start once the bots are in
+.cache/device/build/platformio/sim-anchor/program --keys "3zpzzzzz\nzzzzzzzzzzzzza" --shot /tmp/practice
 ```
 
 The simulators say nothing about the radio itself. Range, channel sharing with Wi-Fi, loss in a

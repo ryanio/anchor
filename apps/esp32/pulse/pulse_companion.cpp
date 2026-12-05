@@ -55,6 +55,7 @@ Action exploreAction = nullptr;
 Action wifiAction = nullptr;
 Action fidgetAction = nullptr;
 Action partyAction = nullptr;
+Action guessAction = nullptr;
 
 pulse_face::Style style = pulse_face::Style::Halo;
 Pose pose;
@@ -78,6 +79,7 @@ struct Stored {
 	char topPrice[16];
 	char topChange[10];
 	char age[24];
+	char snapshotDay[12];
 	Inputs inputs;
 } stored;
 
@@ -298,7 +300,9 @@ void hop(int32_t height)
 
 void onTap(lv_event_t *)
 {
-	if (!stored.inputs.wifiConfigured && wifiAction != nullptr) {
+	/* With games to offer, a tap steps through the invitations instead; the glass around the face
+	 * still opens Wi-Fi setup (`pulse_wifi::attachOpenGesture`). */
+	if (!stored.inputs.wifiConfigured && !detail::playing(stored.inputs) && wifiAction != nullptr) {
 		wifiAction();
 		return;
 	}
@@ -336,12 +340,18 @@ void onParty(lv_event_t *)
 	if (partyAction != nullptr) partyAction();
 }
 
+void onGuess(lv_event_t *)
+{
+	if (guessAction != nullptr) guessAction();
+}
+
 }  // namespace
 
 /* ---------------------------------------------------------------------------------------- build -- */
 
-void begin(Action openExplore, Action openWifi, Action openFidget, Action openParty)
+void begin(Action openExplore, Action openWifi, Action openFidget, Action openParty, Action openGuess)
 {
+	guessAction = openGuess;
 	exploreAction = openExplore;
 	wifiAction = openWifi;
 	fidgetAction = openFidget;
@@ -452,6 +462,13 @@ void populate()
 	lv_obj_t *settings = makeButton(stage, INSET, CORNER_BUTTON_Y, SETTINGS_W, CORNER_BUTTON_H,
 	                                LV_SYMBOL_SETTINGS, type::label());
 	lv_obj_add_event_cb(settings, onSettings, LV_EVENT_CLICKED, nullptr);
+	/* Floor Guess sits beside Explore, top right: the bottom row is Spin, Party and the battery. */
+	if (guessAction != nullptr) {
+		constexpr int32_t GUESS_W = 92;
+		lv_obj_t *guess = makeButton(stage, PANEL_W - INSET - EXPLORE_W - space::sm - GUESS_W, CORNER_BUTTON_Y,
+		                             GUESS_W, CORNER_BUTTON_H, "Guess", type::label());
+		lv_obj_add_event_cb(guess, onGuess, LV_EVENT_CLICKED, nullptr);
+	}
 	/* The fidget wheel, bottom left, mirroring the battery chip bottom right. */
 	if (fidgetAction != nullptr) {
 		lv_obj_t *spin = makeButton(stage, space::md + space::lg, PANEL_H - INSET - BATTERY_H, SPIN_W,
@@ -525,6 +542,7 @@ void update(const Inputs &in)
 	stored.inputs.topPrice = keep(stored.topPrice, in.topPrice);
 	stored.inputs.topChange = keep(stored.topChange, in.topChange);
 	stored.inputs.age = keep(stored.age, in.age);
+	stored.inputs.snapshotDay = keep(stored.snapshotDay, in.snapshotDay);
 
 	if (!populated || reacting) return;
 	const Mood next = moodFor(stored.inputs);

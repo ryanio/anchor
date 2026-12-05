@@ -20,6 +20,11 @@
 // unit and a table of bots in the simulator. Opening this view lends the radio to the party (flint's
 // Wi-Fi is held, so nothing fetches), and leaving gives it back.
 //
+// Practice ([P] in the menu) is the same game against computer players: `party_radio` swaps
+// ESP-NOW for `party_bots.h`'s in-memory room, this unit hosts, and three bots join. It needs no
+// other unit, no radio and no network, which is the point at a venue whose Wi-Fi will not let a
+// unit online. [del] leaves practice for the menu, and the real radio comes back.
+//
 // Every tick drains the radio, steps the room, sends what it produced, and repaints only when what
 // is on screen would change: the whole body when the room changes, just the clock line when only
 // the time does, so the countdown does not flicker the cards.
@@ -133,6 +138,33 @@ void startHosting()
 	play({{1046.5f, 60}, {1568.0f, 90}});
 }
 
+// Swap what party_radio is talking to: the real radio, or a practice room of bots. The listening
+// player starts over, so rooms heard on one never show up on the other.
+void reopenRadio(bool practice)
+{
+	party_radio::end();
+	party_radio::setPractice(practice);
+	radioUp = party_radio::begin();
+	if (!radioUp && practice) {
+		// Practice could not start (out of memory): back to the radio, and the menu says so.
+		party_radio::setPractice(false);
+		radioUp = party_radio::begin();
+	}
+	if (radioUp) {
+		uid = party_radio::selfId();
+	}
+	player.begin(uid, avatar, party::Device::Cardputer, now());
+}
+
+void startPractice()
+{
+	reopenRadio(true);
+	if (party_radio::practicing()) {
+		startHosting();
+	}
+	view::repaint();
+}
+
 void backToMenu()
 {
 	if (mode == Mode::Hosting) {
@@ -142,6 +174,18 @@ void backToMenu()
 	}
 	mode = Mode::Menu;
 	whole = true;
+}
+
+// Out of practice, back to the menu on the real radio. The bots need no goodbye.
+void leavePractice()
+{
+	backToMenu();
+	party::Packet p;
+	while (host.pop(p)) {
+	}
+	while (player.pop(p)) {
+	}
+	reopenRadio(false);
 }
 
 void pump()
@@ -183,6 +227,7 @@ uint32_t wholeKey(const RoomView &v)
 	h = mix(h, (uint32_t)player.stage());
 	h = mix(h, avatar);
 	h = mix(h, radioUp);
+	h = mix(h, party_radio::practicing());
 	h = mix(h, (uint32_t)v.phase);
 	h = mix(h, v.round);
 	h = mix(h, v.myChoice);
@@ -270,10 +315,12 @@ void drawMenu()
 
 	g.setFont(&fonts::Font2);
 	if (radioUp) {
-		ui::clip("[H] host a room", 4, 40, 150, ui::CORAL, ui::BG, textdatum_t::top_left);
+		ui::clip("[H] host a room", 4, 40, 120, ui::CORAL, ui::BG, textdatum_t::top_left);
 	} else {
-		ui::clip("radio did not start", 4, 40, 200, ui::BAD, ui::BG, textdatum_t::top_left);
+		ui::clip("radio off", 4, 40, 120, ui::BAD, ui::BG, textdatum_t::top_left);
 	}
+	// Practice needs no radio, so it is offered either way.
+	ui::clip("[P] practice", ui::W - 4, 40, 110, ui::CORAL, ui::BG, textdatum_t::top_right);
 	g.setFont(&fonts::Font0);
 	ui::clip("rooms nearby", 4, 61, 100, ui::DIM, ui::BG, textdatum_t::top_left);
 	ui::clip(party_radio::describe(), ui::W - 4, 61, 120, ui::DIM, ui::BG, textdatum_t::top_right);
@@ -314,11 +361,16 @@ void drawMenu()
 void drawLobby(const RoomView &v)
 {
 	M5GFX &g = ui::gfx();
+	const bool practice = party_radio::practicing();
 	char title[32];
-	snprintf(title, sizeof(title), "%s's room", hostName(v));
+	if (practice) {
+		snprintf(title, sizeof(title), "Practice");
+	} else {
+		snprintf(title, sizeof(title), "%s's room", hostName(v));
+	}
 	char code[16];
 	snprintf(code, sizeof(code), "room %04X", (unsigned)v.room);
-	header(title, code);
+	header(title, practice ? "vs computer" : code);
 	for (uint8_t i = 0; i < v.seatCount; i++) {
 		const SeatView &s = v.seats[i];
 		const int x = 4 + (i % 2) * 118;
@@ -344,7 +396,11 @@ void drawLobby(const RoomView &v)
 	}
 	g.setFont(&fonts::Font0);
 	char deck[48];
-	snprintf(deck, sizeof(deck), "deck: %s", party::DATASET_LABEL);
+	if (practice) {
+		snprintf(deck, sizeof(deck), "deck %s   [del] quit", party::DATASET_DATE);
+	} else {
+		snprintf(deck, sizeof(deck), "deck: %s", party::DATASET_LABEL);
+	}
 	ui::clip(deck, ui::W / 2, 113, ui::W - 8, ui::DIM, ui::BG, textdatum_t::top_center);
 }
 
@@ -700,6 +756,7 @@ void enter()
 {
 	M5Cardputer.Speaker.begin();
 	M5Cardputer.Speaker.setVolume(80);
+	party_radio::setPractice(false);
 	radioUp = party_radio::begin();
 	uid = radioUp ? party_radio::selfId() : 0;
 	avatar = (uint8_t)(store::getInt(AVATAR_KEY, party::defaultAvatar(uid)) % party::AVATAR_COUNT);
@@ -724,6 +781,7 @@ void leave()
 		party_radio::send(p.data, p.len);
 	}
 	party_radio::end();
+	party_radio::setPractice(false);
 	radioUp = false;
 	M5Cardputer.Speaker.stop();
 }
@@ -759,6 +817,10 @@ bool key(const view::Key &k)
 			startHosting();
 			return true;
 		}
+		if (ch == 'p' && !k.fn) {
+			startPractice();
+			return true;
+		}
 		if (k.left || k.right) {
 			avatar = (uint8_t)((avatar + (k.right ? 1 : party::AVATAR_COUNT - 1)) % party::AVATAR_COUNT);
 			player.setAvatar(avatar);
@@ -779,6 +841,11 @@ bool key(const view::Key &k)
 			return true;
 		}
 		return false;
+	}
+	if (party_radio::practicing() && k.del) {
+		leavePractice();
+		view::repaint();
+		return true;
 	}
 	const RoomView v = room();
 	if (mode == Mode::Joined &&

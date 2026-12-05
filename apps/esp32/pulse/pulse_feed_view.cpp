@@ -1,6 +1,7 @@
 #include "pulse_feed_view.h"
 
 #include "../../../platform/common/freshness.h"
+#include "pulse_offline.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -107,7 +108,7 @@ Empty emptyFor(Status status, bool everSucceeded) {
 Empty portfolioEmptyFor(Status status, bool everSucceeded) {
 	switch (status) {
 		case Status::Disabled:
-			return {"PORTFOLIO", "No key", Tone::Warn, "This unit was built without an OpenSea key.",
+			return {"PORTFOLIO", "No key", Tone::Warn, "Needs an OpenSea key. The games work offline.",
 			        false, ""};
 		case Status::NoWallets:
 			/*
@@ -326,7 +327,12 @@ pulse_ui::Screen composeTrending(const Trending &trending, size_t index) {
 	 * it", which is the only case where what is on screen is older than it looks.
 	 */
 	const bool stale = trending.status == Status::Failed && trending.everSucceeded;
-	formatProvenance(age, sizeof(age), false, stale, trending.ageMs);
+	if (trending.snapshot) {
+		/* Recorded numbers, never live ones: the footer says whose day they are from. */
+		snprintf(age, sizeof(age), "snapshot %s", pulse_offline::snapshotDay());
+	} else {
+		formatProvenance(age, sizeof(age), false, stale, trending.ageMs);
+	}
 
 	pulse_ui::Reading &reading = screen.reading;
 	reading.title = title;
@@ -334,7 +340,7 @@ pulse_ui::Screen composeTrending(const Trending &trending, size_t index) {
 	reading.pnl = (token.change != nullptr && token.change[0] != '\0') ? token.change : "--";
 	reading.pnl_tone = token.changePositive ? 1 : -1;
 	reading.nfts = changeLabel;
-	reading.window = "trending";
+	reading.window = trending.snapshot ? "snapshot" : "trending";
 	reading.age = age;
 	reading.labels[0] = "Price";
 	reading.labels[1] = "24h";
@@ -350,18 +356,62 @@ void formatAge(uint32_t ms, char *into, size_t size) {
 	anchor_freshness::formatAge(ms, into, size);
 }
 
+void useSnapshotIfEmpty(Trending &trending) {
+	if (trending.tokens != nullptr && trending.count > 0) return;
+	/* As many as a live list holds, so the screens that show one have the room for these. */
+	static Token table[8];
+	const pulse_offline::Row *rows = nullptr;
+	const size_t n = pulse_offline::rows(&rows, sizeof(table) / sizeof(table[0]));
+	for (size_t i = 0; i < n; i++) {
+		table[i].symbol = rows[i].symbol;
+		table[i].name = rows[i].name;
+		table[i].price = rows[i].price;
+		table[i].change = rows[i].change;
+		table[i].changePositive = rows[i].positive;
+		table[i].chain = rows[i].chain;
+		table[i].address = rows[i].address;
+		table[i].volume = rows[i].volume;
+	}
+	trending.tokens = table;
+	trending.count = n;
+	trending.snapshot = n > 0;
+}
+
+const char *offlineWhy(Status status) {
+	switch (status) {
+		case Status::Disabled: return "No OpenSea key";
+		case Status::NoCredentials: return "No Wi-Fi";
+		case Status::Joining: return "Joining Wi-Fi";
+		case Status::Fetching: return "Loading live list";
+		case Status::Failed: return "OpenSea not answering";
+		case Status::Online: return "Waiting for OpenSea";
+		default: return "Offline";
+	}
+}
+
 size_t slotCount(const Trending &trending) {
 	/* One for the portfolio, then one per token — or one for the trending status when there are no
 	 * tokens, so that "why is the list empty" can never be crowded off the panel by a portfolio that
 	 * is working. See the header comment. */
 	const size_t tokenSlots = trending.count == 0 ? 1u : trending.count;
-	return 1u + tokenSlots;
+	/* A snapshot keeps the status slot as well: the rows are something to look at, and the status is
+	 * still the one thing on this panel that says why they are not live. */
+	return 1u + tokenSlots + (trending.snapshot && trending.count > 0 ? 1u : 0u);
 }
 
 pulse_ui::Screen compose(const Trending &trending, const Portfolio &portfolio, size_t rotation) {
 	const size_t slot = rotation % slotCount(trending);
 	if (slot == 0) {
 		return composePortfolio(portfolio);
+	}
+	if (trending.snapshot && trending.count > 0) {
+		if (slot == 1) {
+			Trending empty = trending;
+			empty.tokens = nullptr;
+			empty.count = 0;
+			return composeTrending(empty, 0);
+		}
+		return composeTrending(trending, slot - 2u);
 	}
 	return composeTrending(trending, slot - 1u);
 }

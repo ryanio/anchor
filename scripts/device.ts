@@ -1274,18 +1274,18 @@ function simEsp32(root: string, paths: DevicePaths, manifest: Toolchain, runner:
     // Party: a desk of computer players from `apps/party/party_bots.h` over the real protocol. The
     // companion's Party button opens it; Host a room, the bots join, Start, a pick, the reveal, the
     // final scores, and a joined room whose host is switched off.
-    { name: "party-home", taps: "160,410", labels: ["Host a room", "Deck: OpenSea trending, 2026-09-23"] },
+    { name: "party-home", taps: "160,410", labels: ["Host a room", "Deck: OpenSea trending, 2026-12-05"] },
     {
       name: "party-lobby",
       taps: "184,200",
       extra: ["--party", "host", "--wait", "--wait", "--expect-visible-prefix", "Start"],
-      labels: ["Moon's room", "Deck: OpenSea trending, 2026-09-23"],
+      labels: ["Moon's room", "Deck: OpenSea trending, 2026-12-05"],
     },
     {
       name: "party-question",
       taps: "184,200",
       extra: ["--party", "host", "--wait", "--wait", "--tap", "184,388", "--wait", "--wait", "--wait"],
-      labels: ["Higher price?", "Tap the bigger one", "STONK", "PENGU"],
+      labels: ["Higher price?", "Tap the bigger one", "neet", "CLAUDIA"],
     },
     {
       name: "party-answered",
@@ -1329,7 +1329,7 @@ function simEsp32(root: string, paths: DevicePaths, manifest: Toolchain, runner:
         "--expect-visible-prefix",
         "Right!",
       ],
-      labels: ["$0.3510"],
+      labels: ["$0.0190"],
     },
     {
       name: "party-final",

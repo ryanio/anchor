@@ -14,6 +14,18 @@ becomes `## [0.1.0] - YYYY-MM-DD` at the moment the tag is pushed, and not befor
 
 ### Added
 
+- Both handhelds work without internet. With no key, no Wi-Fi or a captive portal, trending and
+  Explore show a dated snapshot of 20 OpenSea trending tokens (`opensea/core/snapshot.h`, generated
+  by `scripts/snapshot.ts` from `opensea/fixtures/trending-2026-12-05.json`), always labelled as not
+  live, until a live list lands. Party mode deals from the same snapshot (deck 2).
+- Party practice: play a full party against three computer players on one unit, with no radio and
+  no network ([docs/party.md](docs/party.md#practice)).
+- Floor Guess on the ESP32, with big Higher and Lower buttons and a saved best streak. Its rules
+  moved to `apps/games/floor_rules.h`, shared with the Cardputer. The Cardputer deals from all 20
+  snapshot tokens offline.
+- Offline, the ESP32 companion invites play, Spin uses snapshot tokens, and Portfolio points to the
+  games.
+
 Party mode: Higher or Lower for a table of Cardputers and ESP32 panels in one room, over ESP-NOW on
 channel 1 with no router. Any unit hosts, the others pick a name and join, and everyone answers the
 same question about two tokens from the 2026-09-23 trending deck in ten seconds, with a countdown, a

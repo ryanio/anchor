@@ -191,6 +191,18 @@ const PROGRAMS: readonly HostProgram[] = [
     sources: [join(FLINT, "test", "net_profiles_test.cpp")],
     includes: [join(FLINT, "sim", "include"), join(FLINT, "src")],
   },
+  {
+    // Offline, Anchor browses and Floor Guess deals the whole dated snapshot, never the first eight.
+    name: "Cardputer offline rows carry every snapshot token, formatted like live ones, and shuffle whole",
+    sources: [join(CARDPUTER, "host", "snapshot_rows.cpp")],
+    includes: [join(CARDPUTER, "src")],
+  },
+  {
+    // With no live list the ESP32 browses the dated snapshot, and Floor Guess deals it by touch.
+    name: "ESP32 offline rows match the snapshot formatted like live ones, and Floor Guess deals only comparable pairs",
+    sources: [join(ESP32, "host", "offline.cpp")],
+    quiet: true,
+  },
 ];
 
 describe("firmware host programs", {

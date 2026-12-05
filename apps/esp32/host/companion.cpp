@@ -101,5 +101,39 @@ int main()
 	char small[8];
 	pulse_companion::line(in, 0, small, sizeof(small));
 	assert(std::strcmp(small, "STONK i") == 0);
+
+	/* With games on the unit and nothing live, no network is an invitation to play, not a fault. */
+	in = Inputs();
+	in.games = true;
+	in.snapshotDay = "Dec 5";
+	assert(pulse_companion::moodFor(in) == Mood::Happy);
+	assert(pulse_companion::lineCount(in) == 4);
+	assert(says(in, 0, "No Wi-Fi? Let's play!\nTap Guess, Spin or Party."));
+	assert(says(in, 1, "Higher or lower?\nTap Guess to play."));
+	assert(says(in, 2, "Snapshot from Dec 5\nis in Explore."));
+	assert(says(in, 3, "Want Wi-Fi?\nTap the glass below me."));
+	assert(says(in, 4, "No Wi-Fi? Let's play!\nTap Guess, Spin or Party."));
+	/* Saved but unreachable (a captive portal), or joined with no key: the same invitation. */
+	in.wifiConfigured = true;
+	assert(pulse_companion::moodFor(in) == Mood::Happy);
+	assert(pulse_companion::lineCount(in) == 3);
+	assert(says(in, 0, "Offline. Let's play!\nTap Guess, Spin or Party."));
+	in.online = true;
+	assert(pulse_companion::moodFor(in) == Mood::Happy);
+	/* A first fetch in flight is not offline yet. */
+	in.fetching = true;
+	assert(pulse_companion::moodFor(in) == Mood::Curious);
+	assert(says(in, 0, "Asking OpenSea...\none moment"));
+	/* Live readings win: the companion speaks for today when it can. */
+	in.fetching = false;
+	in.havePortfolio = true;
+	in.total = "$3,125";
+	in.change = "+2.95%";
+	in.changePositive = true;
+	assert(pulse_companion::moodFor(in) == Mood::Happy);
+	assert(says(in, 0, "Your wallets: $3,125\n+2.95% today"));
+	in.changePositive = false;
+	in.change = "-1.00%";
+	assert(pulse_companion::moodFor(in) == Mood::Worried);
 	return 0;
 }

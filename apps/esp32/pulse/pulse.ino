@@ -48,6 +48,8 @@
 #include "pulse_example.h"
 #include "pulse_fidget.h"
 #include "pulse_party.h"
+#include "pulse_floor.h"
+#include "pulse_offline.h"
 #include "pulse_imu.h"
 #include "pulse_audio.h"
 
@@ -532,6 +534,10 @@ static void refresh_feed(void) {
   trending.count = snap.count;
   trending.ageMs = snap.ageMs;
   trending.everSucceeded = snap.everSucceeded;
+  /* With no live rows yet, every screen below browses the dated snapshot instead, labelled with its
+   * day (`pulse_offline.h`). The first live list replaces it on the next pass. */
+  const size_t live_count = trending.count;
+  pulse_feed_view::useSnapshotIfEmpty(trending);
 
   /*
    * The portfolio, by pointer into `snap` — which lives until this function returns, and the screen
@@ -553,8 +559,9 @@ static void refresh_feed(void) {
 
   screen = pulse_feed_view::compose(trending, portfolio, millis() / ROTATE_MS);
   pulse_explore::update(trending, portfolio, millis());
-  pulse_fidget::setItems(view_tokens, trending.count);
-  pulse_example::setCount((unsigned)trending.count);
+  pulse_fidget::setItems(trending.tokens, trending.count, trending.snapshot);
+  pulse_floor::setLive(view_tokens, live_count);
+  pulse_example::setCount((unsigned)live_count);
 
   /* The companion reacts to the same readings, already formatted. See `pulse_companion_model.h`. */
   static char companion_age[16];
@@ -570,8 +577,11 @@ static void refresh_feed(void) {
   companion.changePositive = portfolio.changePositive;
   companion.covered = portfolio.covered;
   companion.configured = portfolio.configured;
-  companion.haveTrending = trending.count > 0;
-  if (trending.count > 0) {
+  /* Live rows only: the companion speaks for today, and the snapshot is Explore's to show. */
+  companion.haveTrending = live_count > 0;
+  companion.games = true;
+  companion.snapshotDay = pulse_offline::snapshotDay();
+  if (live_count > 0) {
     companion.topSymbol = view_tokens[0].symbol;
     companion.topPrice = view_tokens[0].price;
     companion.topChange = view_tokens[0].change;
@@ -905,7 +915,9 @@ void setup() {
   pulse_fidget::begin();
   pulse_example::begin();
   pulse_party::begin();
-  pulse_companion::begin(pulse_explore::open, pulse_wifi::open, pulse_fidget::open, pulse_party::open);
+  pulse_floor::begin();
+  pulse_companion::begin(pulse_explore::open, pulse_wifi::open, pulse_fidget::open, pulse_party::open,
+                         pulse_floor::open);
   pulse_settings::begin(pulse_wifi::open);
   /* A face is offered once, after the first network joins, and never again once one is chosen. */
   pulse_wifi::afterJoin([] {
@@ -946,9 +958,11 @@ void loop() {
    */
   /* Party mode borrows the radio for ESP-NOW on one fixed channel, so Wi-Fi and the feed wait until
    * it closes; `pulse_wifi` reconnects on its own after that. */
-  const bool partying = pulse_party::active();
+  /* Practice against computer players holds no radio, so Wi-Fi and the feed carry on under it. */
+  const bool partying = pulse_party::holdsRadio();
   if (!partying) pulse_wifi::tick();
   pulse_party::tick(millis());
+  pulse_floor::tick(millis());
 
   /* Polls the PMU on its own slow beat; the battery reading is the only thing on this panel that
    * comes from the board rather than from the network. */

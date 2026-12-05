@@ -31,10 +31,21 @@ three facets: Overview, Holders and Activity. `del` backs out. A facet never dra
 activity that belong to a different token, and a token is identified by chain plus full address. An
 identity that cannot be used whole is rejected, not shortened into a different one.
 
+With no key, no Wi-Fi, or no live list yet (still joining, or the fetch failed before any list
+landed, as behind a hotel captive portal), Anchor browses the dated snapshot instead: all 20 tokens
+from `opensea/core/snapshot.h` (OpenSea trending on 2026-12-05, generated from
+`opensea/fixtures/trending-2026-12-05.json`). The strip reads "snapshot Dec 5" in the warning colour
+with the reason beside it ("no key in this build", "no wi-fi: open Setup", "live fetch failed"). A
+snapshot row opens on Overview with "recorded Dec 5, not live"; Holders and Activity say the
+snapshot has prices only, and nothing is requested. The first live list replaces the snapshot. A
+token opened from the snapshot stays a snapshot reading until it is closed.
+
 Floor Guess is higher or lower on Anchor's own trending rows. With no key, no Wi-Fi or no list yet it
-deals from a saved deck, `opensea/fixtures/trending-2026-09-23.json`, and says so on screen. Party is
-the same question for a table of units over ESP-NOW. Reflex is the template game the README's
-first-app guide copies.
+deals from all 20 snapshot rows, shuffled, and says "snapshot Dec 5, not live" on screen. A game
+keeps its deck; the next game takes the live list once there is one. Party is the same question for
+a table of units over ESP-NOW, and `P` in its menu starts a practice game against computer players
+that needs no radio and no network ([party.md](party.md#practice)). Reflex is the template game the
+README's first-app guide copies.
 
 Maze and Calm are two of flint's own examples, included so a unit handed to a stranger has something
 to play with that needs no network and no portfolio. Both cost the build nothing when nobody opens
@@ -157,7 +168,7 @@ token carries the age of its own reading, which stops advancing if the token lea
 
 In the simulator, `ANCHOR_SIM_STATE=lost ANCHOR_SIM_LIST_AGE_MS=240000` shows a four minute old list
 on a unit that has lost its network. `ANCHOR_SIM_STATE` also takes `disabled`, `nocreds`, `failed`
-and `unreachable`.
+and `unreachable`; `disabled` and `nocreds` never get a list, so they show the snapshot browse.
 
 ## The health line
 
