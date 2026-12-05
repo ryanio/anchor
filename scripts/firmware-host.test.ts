@@ -11,7 +11,7 @@
 
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
@@ -25,7 +25,32 @@ const ESP32_PLATFORM = join(ROOT, "platform", "esp32");
 const ESP32 = join(ROOT, "apps", "esp32");
 const FLINT = join(ROOT, "platform", "cardputer");
 const CARDPUTER = join(ROOT, "apps", "cardputer");
+const OPENSEA_CORE = join(ROOT, "opensea", "core");
+const FIXTURES = join(ROOT, "opensea", "fixtures");
 const HAS_COMPILER = spawnSync("c++", ["--version"], { stdio: "ignore" }).status === 0;
+
+/**
+ * Where ArduinoJson's headers are, for the OpenSea core's parsers.
+ *
+ * Both firmwares pin ArduinoJson 7.2.0 and `node scripts/device.ts bootstrap` installs it, but the
+ * plain unit-test job does not bootstrap a board toolchain. So a program that parses JSON looks for
+ * the bootstrapped copy (or `ANCHOR_ARDUINOJSON_DIR`) and skips, saying why, when there is none.
+ * `node scripts/device.ts sim` runs this file with `ANCHOR_REQUIRE_ARDUINOJSON=1` in both firmware CI
+ * jobs, so there a missing library fails instead of skipping.
+ */
+function arduinoJsonInclude(): string | null {
+  const named = process.env.ANCHOR_ARDUINOJSON_DIR;
+  if (named !== undefined && named !== "") return named;
+  const device = join(ROOT, ".cache", "device");
+  const candidates = [
+    join(device, "arduino", "user", "libraries", "ArduinoJson", "src"),
+    join(device, "platformio", "libdeps", "sim-anchor", "ArduinoJson", "src"),
+    join(device, "platformio", "libdeps", "cardputer-adv-anchor", "ArduinoJson", "src"),
+  ];
+  return candidates.find((dir) => existsSync(join(dir, "ArduinoJson.h"))) ?? null;
+}
+const ARDUINOJSON = arduinoJsonInclude();
+const REQUIRE_ARDUINOJSON = process.env.ANCHOR_REQUIRE_ARDUINOJSON === "1";
 
 interface HostProgram {
   readonly name: string;
@@ -35,6 +60,14 @@ interface HostProgram {
   readonly args?: (work: string) => string[];
   /** Success is also silence: any output is a failed check. */
   readonly quiet?: boolean;
+  /** Compiles against ArduinoJson; see `arduinoJsonInclude`. */
+  readonly arduinoJson?: boolean;
+  /**
+   * A JSON file the program's stdout must equal, compared as parsed JSON. `ANCHOR_WRITE_GOLDEN=1`
+   * rewrites the file from the program instead, after a deliberate change to what a device shows;
+   * `npm run format` then puts it back in the repository's JSON style.
+   */
+  readonly golden?: string;
 }
 
 const PROGRAMS: readonly HostProgram[] = [
@@ -58,6 +91,24 @@ const PROGRAMS: readonly HostProgram[] = [
     name: "the ESP32 companion reacts to the readings and says only what the feed formatted",
     sources: [join(ESP32, "host", "companion.cpp")],
     quiet: true,
+  },
+  {
+    // The trending reader both handhelds share, over a captured live response and hostile rows.
+    name: "both handhelds read a trending response into the same rows and drop rows they cannot identify",
+    sources: [join(OPENSEA_CORE, "trending_rows_test.cpp")],
+    arduinoJson: true,
+    args: () => [join(FIXTURES, "trending-2026-09-23.json")],
+    quiet: true,
+  },
+  {
+    // Every OpenSea path, parser and sum in opensea/core over the recorded responses, and the
+    // values both devices display from them. scripts/opensea-golden.test.ts holds the TypeScript
+    // readers to the same file.
+    name: "the OpenSea core builds safe URLs and reads every recorded response into the values both devices display",
+    sources: [join(OPENSEA_CORE, "fixtures_test.cpp")],
+    arduinoJson: true,
+    args: () => [FIXTURES],
+    golden: join(FIXTURES, "golden.json"),
   },
   {
     // Idle dimming, motion, and the fidget wheel decide what the unit does when nobody is looking.
@@ -134,12 +185,21 @@ describe("firmware host programs", {
   skip: !HAS_COMPILER && process.env.CI !== "true",
 }, () => {
   for (const program of PROGRAMS) {
-    test(program.name, async () => {
+    const withoutJson = program.arduinoJson === true && ARDUINOJSON === null && !REQUIRE_ARDUINOJSON;
+    const skip = withoutJson
+      ? "ArduinoJson is not bootstrapped here; `node scripts/device.ts sim` runs this in both firmware CI jobs"
+      : false;
+    test(program.name, { skip }, async () => {
       assert.equal(HAS_COMPILER, true, "c++ is required to run the firmware host checks in CI");
+      if (program.arduinoJson) {
+        assert.notEqual(ARDUINOJSON, null, "ANCHOR_REQUIRE_ARDUINOJSON is set but ArduinoJson was not found");
+      }
       const work = mkdtempSync(join(tmpdir(), "anchor-firmware-host-"));
       try {
         const binary = join(work, "program");
-        const includes = (program.includes ?? []).map((dir) => `-I${dir}`);
+        const includes = [...(program.includes ?? []), ...(program.arduinoJson ? [ARDUINOJSON!] : [])].map(
+          (dir) => `-I${dir}`,
+        );
         await run("c++", [
           "-std=c++17",
           "-Wall",
@@ -153,6 +213,20 @@ describe("firmware host programs", {
         const result = spawnSync(binary, program.args?.(work) ?? [], { encoding: "utf8" });
         assert.equal(result.status, 0, result.stderr || result.stdout);
         if (program.quiet) assert.equal(result.stdout, "");
+        if (program.golden !== undefined) {
+          const produced: unknown = JSON.parse(result.stdout);
+          if (process.env.ANCHOR_WRITE_GOLDEN === "1") {
+            writeFileSync(program.golden, `${JSON.stringify(produced, null, 2)}\n`);
+          } else {
+            const expected: unknown = JSON.parse(readFileSync(program.golden, "utf8"));
+            assert.deepEqual(
+              produced,
+              expected,
+              `${program.golden} no longer matches what the devices display. If the change is deliberate, ` +
+                "rerun with ANCHOR_WRITE_GOLDEN=1, run `npm run format`, and review the diff.",
+            );
+          }
+        }
       } finally {
         rmSync(work, { recursive: true, force: true });
       }

@@ -6,6 +6,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "../../../opensea/core/models.h"
+#include "../../../opensea/core/wallets.h"
+
 /*
  * Trending tokens, fetched by this unit over WiFi, with no host on the cable.
  *
@@ -78,38 +81,13 @@
  */
 namespace feed {
 
-constexpr size_t TOKEN_CHAIN_MAX = 16;
-constexpr size_t TOKEN_ADDRESS_MAX = 48;
-
 /*
- * One row, formatted.
- *
- * Same shape and same reasoning as `standalone::Token`: the strings are formatted once, here, at
- * fetch time, rather than shipped to a renderer as floats. This device has no more business
- * deciding how a dollar figure rounds than the Stream Deck does — `state/anchor.ts`'s `usd()` lives
- * on the host for exactly that reason — and a renderer handed a `double` is a renderer that has to
- * grow an opinion about it.
- *
- * Every array is fixed-size and every write into one is bounded. A 200-character collection name
- * truncates; it does not overrun. The sizes are the Cardputer's, which were picked for a 240x123
- * screen — this panel is 368x448 and could hold more, but a wider `name` would be a second dialect
- * for no measured gain, and nothing here has yet been drawn on this glass to say what fits.
+ * One row, formatted: `anchor_trending::Token` in opensea/core/models.h, the same type the Cardputer
+ * holds, filled by the same reader (opensea/core/trending_rows.h) from the same response. The strings
+ * are formatted once, at fetch time, so a renderer never holds a float or an opinion about rounding.
  */
-struct Token {
-	char symbol[12];
-	char name[24];
-	char price[16];
-	char change[10];
-	char volume[16];
-	/* Chain plus address is the identity. These bounds match the Cardputer so both handhelds
-	 * accept and reject the same rows, and an overlong value is dropped rather than truncated into
-	 * an identity that never existed. */
-	char chain[TOKEN_CHAIN_MAX];
-	char address[TOKEN_ADDRESS_MAX];
-	bool changePositive;
-};
-
-constexpr size_t MAX_TOKENS = 8;
+using Token = anchor_trending::Token;
+using anchor_trending::MAX_TOKENS;
 
 /*
  * Why a screen is empty, in the vocabulary a screen needs.
@@ -149,51 +127,16 @@ enum class Status : uint8_t {
 };
 
 /*
- * A portfolio, formatted, with how much of it is actually in the total.
- *
- * `covered` and `configured` are the whole reason this is a struct rather than one string. AGENTS.md:
- * "A partial answer is labelled, never trimmed. One wallet failing leaves a total over the rest and
- * an `incomplete` list naming the missing one, and the panel says '8 of 9 wallets'." A device that
- * summed the survivors and drew the result the same way it draws a complete answer would be
- * reproducing this project's worst shipped bug on a smaller screen.
- *
- * `configured` counts every address this unit was *told about*, including any past `MAX_WALLETS`
- * that were never asked for. Truncating the list would otherwise be a silent trim wearing a
- * different hat.
- *
- * The strings are formatted once, here, for the reason `Token` gives: a renderer handed a number is
- * a renderer that has to grow an opinion about how a dollar rounds. A figure that did not arrive is
- * "--" and never "$0.00" — a missing price has no reading, and `$0.00` is a reading.
+ * A portfolio, formatted, with how much of it is actually in the total: `anchor_portfolio::Portfolio`
+ * in opensea/core/models.h. `covered` and `configured` are the whole reason it is a struct rather than
+ * one string: a partial answer is labelled, never trimmed, and the panel says "8 of 9 wallets".
+ * opensea/core/portfolio.h sums and formats it, following `combinePortfolio` in
+ * opensea/service/src/aggregate.ts, and a test holds the two to the same answer.
  */
-struct Portfolio {
-	/* Summed across every wallet that answered, as decimal arithmetic — never through a float. See
-	 * `addMicros` in `feed.cpp`, and `opensea/service/src/aggregate.ts`, which does the same job with BigInt
-	 * at a common scale for the same reason. */
-	char total[24];
-	/* The NFT half of that total. The API gives a *value*, not a count: there is no cheap count in
-	 * this response, and `docs/upstream.md` entry 15 is about exactly what is and is not breakable
-	 * out of these figures. A count would be a paginated list per address per chain. */
-	char nftValue[24];
-	/* The 24h move, as a percentage. Derived from the summed absolute move over what it moved from,
-	 * never averaged across wallets — see `percentageOf` in `opensea/service/src/aggregate.ts`. */
-	char change[16];
-	bool changePositive;
-	bool haveChange;
-	/* Wallets in the total, and wallets asked for. `covered < configured` is a partial answer and
-	 * whoever draws it must say so. */
-	size_t covered;
-	size_t configured;
-};
+using Portfolio = anchor_portfolio::Portfolio;
 
-/*
- * How many addresses one unit will read.
- *
- * Twelve because the linked-wallet list that produced this project's worst bug had nine in it, and a
- * ceiling under the real number would be the same bug with a new cause. Each one costs a request per
- * poll through one rate limiter, so this is a budget as much as an array bound — and `configured`
- * above is what keeps a longer list honest rather than quietly short.
- */
-constexpr size_t MAX_WALLETS = 12;
+/* How many addresses one unit will read, and why twelve: opensea/core/wallets.h. */
+using anchor_wallets::MAX_WALLETS;
 
 /*
  * A consistent view of everything a UI needs, copied out in one go.
@@ -306,74 +249,10 @@ void reloadWallets();
 size_t walletList(char (*out)[65], size_t max);
 
 /*
- * The parser, as a pure function over a stream — the part with the judgement in it.
- *
- * Exposed for the same reason every `readX` in `apps/streamdeck/src/state/discovery.ts` is exported: a
- * parser that has only ever been run against the live API is a parser nobody has tested against the
- * payloads that break it. This one can be handed a fixture — a real captured response, a row with a
- * 200-character name, a `usdPrice` that is a number where the API sends a string, an array of
- * nothing — with no radio, no key and no board.
- *
- * Writes at most `max` rows, returns how many it wrote, and never writes an unterminated string.
- * `err` is filled with a compiled-in reason on failure and left alone on success.
+ * The parsers behind this feed are in opensea/core/ (trending_rows.h, portfolio.h, account.h), as
+ * pure functions over a stream or a string, so opensea/core/fixtures_test.cpp runs them over recorded
+ * responses with no radio, no key and no board.
  */
-size_t parseTrending(Stream &in, Token *out, size_t max, const char **err);
-
-/*
- * One address's portfolio figures, in fixed-point micro-dollars.
- *
- * **Integers, not doubles, and that is the non-negotiable part.** These are summed across wallets,
- * and AGENTS.md rule 3 of "A wallet-scoped read means every wallet" is that money sums as decimal
- * strings and never through a float: "a total that disagrees with the pages it was summed from is
- * indistinguishable from a broken widget". `opensea/service/src/aggregate.ts` does it with BigInt at a
- * common scale; this device has no BigInt, so it does the same thing with a fixed scale of 1e6 and
- * an overflow check. Six decimal places is three more than any figure the API has been seen to send
- * and leaves room for about nine trillion dollars in an `int64_t`.
- *
- * `have*` rather than a sentinel, because a field that did not arrive and a field that is genuinely
- * zero are different facts — the first renders "--" and the second renders "$0.00". `formatUsd` in
- * `feed.cpp` already makes this argument about a token price; a portfolio total is where it bites.
- */
-struct Figures {
-	bool haveTotal;
-	int64_t totalMicros;
-	bool haveNft;
-	int64_t nftMicros;
-	/* The absolute 24h move in dollars, which *adds* across wallets. The percentage does not — see
-	 * `combinePortfolio` in `opensea/service/src/aggregate.ts`, where averaging nine wallets' percentages
-	 * would weight a $12 wallet the same as a $2,000 one. */
-	bool havePnl;
-	int64_t pnlMicros;
-};
-
-/*
- * The portfolio parser, as a pure function over a stream. Exposed for the same reason
- * `parseTrending` is: a parser only ever run against the live API is a parser nobody has tested
- * against the payloads that break it.
- *
- * Returns false and fills `err` with a compiled-in reason when the response is not a portfolio.
- * A response that parses but carries no total is a failure too — there is nothing to add.
- */
-bool parsePortfolio(Stream &in, Figures &out, const char **err);
-
-/*
- * A decimal string as micro-dollars. True only if the whole string was a decimal number that fits.
- *
- * Exposed because it is where a wrong total would come from: "2191.42" must become 2191420000 and
- * "9e99", "", "12.3.4" and a 30-digit number must all be refused rather than clamped. A clamped
- * total is a plausible number that is not the number it claims to be.
- */
-bool parseDecimalMicros(const char *text, int64_t *out);
-
-/*
- * The other half, and the reason it is here rather than private: this is the device's entire opinion
- * about how a dollar is written, and an opinion nobody can run is an opinion nobody has checked.
- *
- * Same rounding as `usd()` in `apps/streamdeck/src/panel.ts` — cents below a thousand dollars, none above —
- * with thousands separators, which the host also uses and the Cardputer's trending formatter does
- * not. `feed.cpp` says why the two differ rather than one being wrong.
- */
-void formatUsdMicros(int64_t micros, char *out, size_t n);
 
 }  // namespace feed
 

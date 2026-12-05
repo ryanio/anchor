@@ -35,6 +35,13 @@ describe("summing money", () => {
     assert.equal(sumDecimals(["-1.5", "-2.5"]), "-4.0");
   });
 
+  test("reads a gain written with an explicit plus sign, the way OpenSea sends one", () => {
+    // The portfolio route returns `"pnl_absolute": "+57.79"` on an up day. Rejecting the sign
+    // dropped every positive move from the combined figure and its percentage.
+    assert.equal(sumDecimals(["+57.79", "+57.79"]), "115.58");
+    assert.equal(sumDecimals(["+10.00", "-2.50"]), "7.50");
+  });
+
   test("nothing to add is null, not zero", () => {
     // Zero is a claim: it says the portfolio is empty. Null says nobody answered, which is what
     // the panel needs to know to keep showing the last good reading instead of a confident 0.
@@ -135,6 +142,21 @@ describe("combining a portfolio", () => {
       incomplete: [],
     });
     assert.equal(combined.stats.totalValueUsd, "4.00");
+  });
+
+  test("a positive move keeps its value and its percentage", () => {
+    const up = { totalValueUsd: "2191.42", pnlAbsolute: "+57.79" };
+    const combined = combinePortfolio({
+      results: [],
+      ok: [
+        { wallet: A, value: up },
+        { wallet: B, value: up },
+      ],
+      incomplete: [],
+    });
+    assert.equal(combined.stats.pnlAbsolute, "115.58");
+    assert.equal(combined.stats.pnlPercentage, "+2.71");
+    assert.equal(combined.wallets[0]?.totalValueUsd, "2191.42");
   });
 });
 

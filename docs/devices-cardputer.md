@@ -54,10 +54,14 @@ comes from `platform/common/freshness.h`, which the ESP32 uses too. In the simul
 `ANCHOR_SIM_NO_HOST=1 ANCHOR_SIM_STATE=lost ANCHOR_SIM_LIST_AGE_MS=240000` shows a list that is four
 minutes old on a unit that has lost its network.
 
-The trending reader (`opensea/core/trending_rows.h`), money formatting, the portfolio's decimal
-arithmetic, and the copy that cleans response text for drawing (`platform/common/display_format.h`)
-are shared with the ESP32, so both handhelds read one response into the same rows and write the
-same price the same way. Host tests pin both, the reader against a captured live response.
+The OpenSea request URLs and response readers in `opensea/core/` (trending, a token's holders and
+activity, the portfolio), money formatting, and the copy that cleans response text for drawing
+(`platform/common/display_format.h`) are shared with the ESP32, so both handhelds ask the same URL,
+read one response into the same rows and write the same price the same way. The fetch, its TLS
+client and the status sentences stay in `apps/cardputer/src/standalone.cpp`. Host tests read the
+recorded responses in `opensea/fixtures/` and pin the values both devices display in
+`opensea/fixtures/golden.json`, which `scripts/opensea-golden.test.ts` also holds the desktop's
+TypeScript readers to.
 
 While Anchor is browsing, a keyed build prints one line a minute to Serial:
 

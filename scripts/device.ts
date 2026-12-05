@@ -993,6 +993,25 @@ function simCardputer(root: string, paths: DevicePaths, manifest: Toolchain, run
     timeoutMs: 30_000,
   });
   assertShot(output);
+  hostChecks(
+    root,
+    join(paths.platformioLibdeps, manifest.cardputer.simEnvironment, "ArduinoJson", "src"),
+    runner,
+  );
+}
+
+/**
+ * The firmware host programs, with the OpenSea core's JSON parsers required rather than skipped.
+ *
+ * The plain unit-test job has no board toolchain, so its run of scripts/firmware-host.test.ts skips
+ * the programs that need ArduinoJson. Each firmware job has just installed the pinned copy, so it
+ * runs the whole file against that copy and a missing library is a failure.
+ */
+function hostChecks(root: string, arduinoJson: string, runner: CommandRunner): void {
+  runner.run(process.execPath, ["--test", join(root, "scripts", "firmware-host.test.ts")], {
+    cwd: root,
+    env: { ...process.env, ANCHOR_ARDUINOJSON_DIR: arduinoJson, ANCHOR_REQUIRE_ARDUINOJSON: "1" },
+  });
 }
 
 function keypadTaps(points: string[]): string[] {
@@ -1012,20 +1031,7 @@ function simEsp32(root: string, paths: DevicePaths, manifest: Toolchain, runner:
     { env: { ...process.env, ANCHOR_GFX_DIR: gfx, ANCHOR_LVGL_DIR: lvgl } },
   );
   assertShot(output);
-  // The trending reader both firmwares share, over a captured live response. It needs ArduinoJson,
-  // which bootstrap installs and the plain unit-test job does not have, so it runs here.
-  const trendingTest = join(output, "trending-rows");
-  runner.run("c++", [
-    "-std=c++17",
-    "-Wall",
-    "-Wextra",
-    "-Werror",
-    `-I${join(paths.arduinoUser, "libraries", "ArduinoJson", "src")}`,
-    join(root, "opensea", "core", "trending_rows_test.cpp"),
-    "-o",
-    trendingTest,
-  ]);
-  runner.run(trendingTest, [join(root, "opensea", "fixtures", "trending-2026-09-23.json")]);
+  hostChecks(root, join(paths.arduinoUser, "libraries", "ArduinoJson", "src"), runner);
   // Exercise the real LVGL screens with scripted input. Fixture data and credentials only.
   const binary = join(root, "apps", "esp32", "sim", "build", "pulse-lvgl-sim");
   const cases = [

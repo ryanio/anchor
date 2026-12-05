@@ -28,7 +28,7 @@ using floor_rules::Metric;
 // --------------------------------------------------------------- the saved deck
 //
 // opensea/fixtures/trending-2026-09-23.json, a captured `/tokens/trending` response
-// that common/trending_rows_test.cpp also reads, copied here because the unit has no filesystem to
+// that opensea/core/fixtures_test.cpp also reads, copied here because the unit has no filesystem to
 // read it from. Raw values, formatted at deal time by the same functions the live rows go through,
 // so a saved card and a live card for the same reading print the same string.
 constexpr const char *SAVED_DATE = "2026-09-23";

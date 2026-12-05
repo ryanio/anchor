@@ -14,6 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../../opensea/core/endpoints.h"
+#include "../../../opensea/core/token_detail.h"
 #include "../../../opensea/core/trending_rows.h"
 #include "bounded_read.h"
 
@@ -42,59 +44,12 @@ namespace {
 // host link is a different port from its log, but it still never prints a response string.
 using anchor_format::copyBounded;
 
-// A string that is about to become a path segment of a URL, which is a different and stricter
-// question from whether it is safe to draw.
-//
-// `chain` and `address` both come out of a trending row and both go into
-// /api/v2/chain/{chain}/token/{address}/holders. A `chain` of "../../account/0xryan" would be a
-// request this unit never meant to make, so the alphabet is allowed rather than the dangerous
-// characters denied: an EVM address is `0x` and hex, a Solana mint is base58, and every chain
-// identifier in the live response is lower case letters (`ethereum`, `solana`, `robinhood`, and
-// `arbitrum_nova` in the SDK's own list). Anything else and the row simply has no depth to open,
-// which is a screen that says so rather than a request built out of somebody else's string.
-bool urlSafe(const char *text)
-{
-	if (text == nullptr || *text == '\0') {
-		return false;
-	}
-	for (size_t i = 0; text[i] != '\0'; i++) {
-		const char c = text[i];
-		const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-		                (c >= '0' && c <= '9') || c == '_' || c == '-';
-		if (!ok) {
-			return false;
-		}
-	}
-	return true;
-}
-
-// ------------------------------------------------------------------ formatting
-
-// Money, formatted once at fetch time with the ESP32's exact rules: common/display_format.h.
-using anchor_format::formatBigUsd;
-using anchor_format::formatPercent;
-using anchor_format::formatShare;
-using anchor_format::formatUsd;
-
-// `0x1234..cdef`: 42 hex characters on a 240px screen is a smear, and the two ends are what differ.
-//
-// Two full stops rather than the ellipsis `panel.ts`'s `shortAddress` uses, and that is not a
-// stylistic choice. Every string this module hands over is drawn through `ui::asciify`, which
-// *drops* U+2026 entirely (src/ui.cpp folds the middle dot, the quotes and the dashes and steps over
-// everything else) — so "0x1234…cdef" would reach the glass as "0x1234cdef", a string that looks
-// exactly like a whole short address and is not one. The elision has to survive in ASCII or it is
-// not an elision.
-void shortAddress(const char *address, char *out, size_t n)
-{
-	char safe[ADDRESS_MAX];
-	copyBounded(safe, sizeof(safe), address);
-	const size_t length = strlen(safe);
-	if (length <= 13) {
-		snprintf(out, n, "%s", safe);
-		return;
-	}
-	snprintf(out, n, "%.6s..%s", safe, safe + length - 4);
-}
+// A string that is about to become a path segment of a URL is a different and stricter question from
+// whether it is safe to draw. `chain` and `address` both come out of a trending row and both go into
+// /api/v2/chain/{chain}/token/{address}/holders, so they pass `anchor_endpoints::segmentSafe`
+// (opensea/core/endpoints.h) or the row simply has no depth to open, which is a screen that says so
+// rather than a request built out of somebody else's string.
+using anchor_endpoints::segmentSafe;
 
 // ------------------------------------------------------------------ published state
 
@@ -172,29 +127,11 @@ constexpr BaseType_t WORKER_CORE = 0;
 
 // ------------------------------------------------------------------ the endpoints
 
-// Three URLs, and not one of them written from memory.
-//
-// AGENTS.md: "Never write an endpoint path from memory or by pattern-matching other routes. Two were
-// wrong in this repo within a single afternoon." So each of these was read out of
-// `@opensea/api-types` — generated from OpenSea's OpenAPI spec, the package AGENTS.md names as
-// endpoint truth — in `opensea/service/node_modules/@opensea/api-types/dist/index.d.ts`, and then *called*
-// with a real key on 2026-09-17 before anything here was written against it:
-//
-//   /api/v2/tokens/trending                                  paths, and get_trending_tokens
-//   /api/v2/chain/{chain}/token/{address}/holders            paths, and get_token_holders
-//   /api/v2/chain/{chain}/token/{address}/activity           paths, and get_token_activity
-//
-// The middle two are emphatically *not* `/tokens/{address}/holders`, which is what
-// `apps/streamdeck/src/state/discovery.ts` calls: that is anchor-service's own route, which
-// `opensea/service/src/opensea.ts` then turns into the chain-scoped path above. A device reading the host's
-// model of an API instead of the API is how this repository got `token_balances_by_account`.
-//
-// The measurement, in the form AGENTS.md asks for — what would have falsified it: each call was made
-// with a unique `_cb` query parameter to defeat the CDN cache that once served a warmed path to an
-// unauthenticated probe, and each answered `200` with `cf-cache-status: MISS`, meaning the origin
-// judged the key. The same trending URL without the key answered `401`. A control that cannot be
-// made to fail is not evidence.
-constexpr const char *TRENDING_URL = "https://api.opensea.io/api/v2/tokens/trending?limit=8";
+// Three URLs, built by opensea/core/endpoints.h, which records where each path came from: read out of
+// `@opensea/api-types` and then called with a real key on 2026-09-17 before anything here was written
+// against it. Each call was made with a unique `_cb` query parameter to defeat the CDN cache, and each
+// answered `200` with `cf-cache-status: MISS`; the same trending URL without the key answered `401`.
+// The holders and activity responses in opensea/fixtures/ were recorded the same way on 2026-12-04.
 
 // Trending tokens do not move faster than a radio budget is worth spending, and flint's docs/RULES.md
 // poll-window rule is not negotiable. A failure backs off less than a success, because a unit that
@@ -246,13 +183,6 @@ const char *reasonForHttp(int code)
 	}
 	return "OpenSea returned an unexpected status";
 }
-
-// Numbers that may arrive as strings, and fields in either dialect: common/trending_rows.h, where the
-// measurements behind both are recorded.
-using anchor_trending::either;
-using anchor_trending::numberOf;
-
-
 
 // ------------------------------------------------------------------ one request
 
@@ -415,34 +345,31 @@ bool request(const char *url, JsonDocument &filter, JsonDocument &doc,
 
 bool fetchTrending(const RequestJob &job, RequestResult &result)
 {
-	// Keep only the seven fields a row is read from, in either dialect and either envelope. A trending
-	// row carries fifteen (measured 2026-09-17: address, chain, name, symbol, image_url, usd_price,
-	// decimals, opensea_url, market_cap_usd, volume_24h, price_change_24h, holders_count,
-	// is_verified, created_at, genesis_date) and a filter means the rest are walked and discarded as
-	// they stream past rather than allocated, so the payload never lands whole in RAM.
+	char url[anchor_endpoints::URL_MAX];
+	if (!anchor_endpoints::trendingTokens(url, sizeof(url), (unsigned)MAX_TOKENS)) {
+		result.reason = "could not open the request";
+		return false;
+	}
+
+	// Keep only the fields a row is read from, in either dialect and either envelope, so the payload
+	// never lands whole in RAM: opensea/core/trending_rows.h.
 	JsonDocument filter;
 	anchor_trending::fillFilter(filter);
 
 	JsonDocument doc;
 	const char *err = nullptr;
-	if (!request(TRENDING_URL, filter, doc, job.ticket, err)) {
+	if (!request(url, filter, doc, job.ticket, err)) {
 		result.reason = err;
-		return false;
-	}
-
-	JsonArrayConst list = anchor_trending::tokenList(doc);
-	if (list.isNull()) {
-		result.reason = "no token list in the response";
 		return false;
 	}
 
 	// Parsed into a staging table and copied over in one go, so a draw that lands mid parse sees the
 	// previous list whole rather than one token's symbol against another's price. The reader is shared
-	// with the ESP32 (common/trending_rows.h), so both devices read one response into the same rows.
+	// with the ESP32 (opensea/core/trending_rows.h), so both devices read one response into the same
+	// rows and give the same sentence when there are none.
 	memset(result.tokenRows, 0, sizeof(result.tokenRows));
-	const size_t count = anchor_trending::readRows(list, result.tokenRows, MAX_TOKENS);
+	const size_t count = anchor_trending::readList(doc, result.tokenRows, MAX_TOKENS, &result.reason);
 	if (count == 0) {
-		result.reason = "the trending list came back empty";
 		return false;
 	}
 	result.count = count;
@@ -451,31 +378,20 @@ bool fetchTrending(const RequestJob &job, RequestResult &result)
 
 // ------------------------------------------------------------------ depth
 
-// /api/v2/chain/{chain}/token/{address}/holders, measured 2026-09-17:
-// `{ holders: [{ quantity, percentage_held, usd_value, owner_address, owner_display_name }],
-//    total_count, distribution: { total_holders, top_one_percent_concentration, health_score,
-//    health_label }, next }`. `owner_display_name` was null on every holder in the sample, so the
-// shortened address is the ordinary case here rather than a fallback nobody hits.
+// Holders and swaps behind one opened row, read by opensea/core/token_detail.h. `openDetail` already
+// refused a row whose chain or address is not a safe path segment, so a URL that will not build here
+// is the same refusal reached a second way.
 bool fetchHolders(const RequestJob &job, RequestResult &result)
 {
-	char url[160];
-	snprintf(url, sizeof(url), "https://api.opensea.io/api/v2/chain/%s/token/%s/holders?limit=%u",
-	         job.chain, job.address, (unsigned)MAX_HOLDERS);
+	char url[anchor_endpoints::URL_MAX];
+	if (!anchor_endpoints::tokenHolders(url, sizeof(url), job.chain, job.address,
+	                                    (unsigned)MAX_HOLDERS)) {
+		result.reason = "this token's address is not one we can ask about";
+		return false;
+	}
 
 	JsonDocument filter;
-	JsonObject row = filter["holders"][0].to<JsonObject>();
-	row["percentage_held"] = true;
-	row["percentageHeld"] = true;
-	row["usd_value"] = true;
-	row["usdValue"] = true;
-	row["owner_address"] = true;
-	row["ownerAddress"] = true;
-	row["owner_display_name"] = true;
-	row["ownerDisplayName"] = true;
-	filter["total_count"] = true;
-	filter["totalCount"] = true;
-	filter["distribution"]["health_label"] = true;
-	filter["distribution"]["healthLabel"] = true;
+	anchor_detail::fillHoldersFilter(filter);
 
 	JsonDocument doc;
 	const char *err = nullptr;
@@ -485,76 +401,29 @@ bool fetchHolders(const RequestJob &job, RequestResult &result)
 	}
 	Detail &staging = result.detail;
 
-	JsonArrayConst list = doc["holders"].as<JsonArrayConst>();
-	size_t count = 0;
-	for (JsonObjectConst entry : list) {
-		if (count >= MAX_HOLDERS) {
-			break;
-		}
-		Holder &h = staging.holderRows[count];
-		memset(&h, 0, sizeof(h));
-		const char *name = entry["owner_display_name"] | entry["ownerDisplayName"] | "";
-		const char *owner = entry["owner_address"] | entry["ownerAddress"] | "";
-		if (name[0] != '\0') {
-			copyBounded(h.who, sizeof(h.who), name);
-		} else {
-			shortAddress(owner, h.who, sizeof(h.who));
-		}
-		// A holder this unit cannot name is a row that says nothing, so it is dropped rather than
-		// drawn as a rank with a percentage and no owner.
-		if (h.who[0] == '\0') {
-			continue;
-		}
-		formatShare(numberOf(either(entry, "percentage_held", "percentageHeld")), h.share,
-		            sizeof(h.share));
-		formatBigUsd(numberOf(either(entry, "usd_value", "usdValue")), h.value, sizeof(h.value));
-		count++;
-	}
+	anchor_detail::HoldersSummary summary{};
+	const size_t count =
+	    anchor_detail::readHolders(doc, staging.holderRows, MAX_HOLDERS, summary);
 	staging.holderCount = count;
-
-	const double total = numberOf(either(doc.as<JsonObjectConst>(), "total_count", "totalCount"));
-	if (isfinite(total)) {
-		snprintf(staging.totals, sizeof(staging.totals), "%.0f holders", total);
-	} else {
-		snprintf(staging.totals, sizeof(staging.totals), "--");
-	}
-	JsonObjectConst distribution = doc["distribution"].as<JsonObjectConst>();
-	copyBounded(staging.health, sizeof(staging.health),
-	            distribution["health_label"] | distribution["healthLabel"] | "");
+	memcpy(staging.totals, summary.totals, sizeof(staging.totals));
+	memcpy(staging.health, summary.health, sizeof(staging.health));
 
 	staging.holders = count == 0 ? State{Status::Online, "no holders came back for this token"}
 	                             : State{Status::Online, "up to date"};
 	return true;
 }
 
-// /api/v2/chain/{chain}/token/{address}/activity, measured 2026-09-17:
-// `{ swap_events: [{ id, timestamp, sender_address, from_token: { address, chain, amount_token,
-//    amount_usd, amount_native }, to_token: {...}, transaction_hash, user_op_hash, swap_protocol,
-//    chain }], next }`.
-//
-// Neither side of a swap carries a symbol — confirmed in the live response and already recorded in
-// `state/discovery.ts`'s `readTokenActivity` — so the host draws `0xabcd… -> 0x1234…`, two elided
-// addresses and no way to tell which of them is the thing you opened. On a 240px row that is
-// unreadable twice over. This device knows which token it asked about, so it says the useful half
-// instead: whether that token was bought or sold, and what against. The dollar figure is
-// `from_token.amount_usd`, which is the side `readTokenActivity` reads, and the two sides of a swap
-// were within a tenth of a percent of each other in every sampled event.
 bool fetchActivity(const RequestJob &job, RequestResult &result)
 {
-	char url[160];
-	snprintf(url, sizeof(url), "https://api.opensea.io/api/v2/chain/%s/token/%s/activity?limit=%u",
-	         job.chain, job.address, (unsigned)MAX_EVENTS);
+	char url[anchor_endpoints::URL_MAX];
+	if (!anchor_endpoints::tokenActivity(url, sizeof(url), job.chain, job.address,
+	                                     (unsigned)MAX_EVENTS)) {
+		result.reason = "this token's address is not one we can ask about";
+		return false;
+	}
 
 	JsonDocument filter;
-	JsonObject row = filter["swap_events"][0].to<JsonObject>();
-	JsonObject fromToken = row["from_token"].to<JsonObject>();
-	fromToken["address"] = true;
-	fromToken["amount_usd"] = true;
-	fromToken["amountUsd"] = true;
-	row["to_token"]["address"] = true;
-	filter["swapEvents"][0]["fromToken"]["address"] = true;
-	filter["swapEvents"][0]["fromToken"]["amountUsd"] = true;
-	filter["swapEvents"][0]["toToken"]["address"] = true;
+	anchor_detail::fillActivityFilter(filter);
 
 	JsonDocument doc;
 	const char *err = nullptr;
@@ -564,44 +433,7 @@ bool fetchActivity(const RequestJob &job, RequestResult &result)
 	}
 	Detail &staging = result.detail;
 
-	JsonArrayConst list = doc["swap_events"].as<JsonArrayConst>();
-	if (list.isNull()) {
-		list = doc["swapEvents"].as<JsonArrayConst>();
-	}
-	size_t count = 0;
-	for (JsonObjectConst entry : list) {
-		if (count >= MAX_EVENTS) {
-			break;
-		}
-		JsonObjectConst from =
-		    entry["from_token"].isNull() ? entry["fromToken"] : entry["from_token"];
-		JsonObjectConst to = entry["to_token"].isNull() ? entry["toToken"] : entry["to_token"];
-		char fromAddress[ADDRESS_MAX];
-		char toAddress[ADDRESS_MAX];
-		if (!copyTokenIdentity(fromAddress, sizeof(fromAddress), from["address"] | "") ||
-		    !copyTokenIdentity(toAddress, sizeof(toAddress), to["address"] | "")) {
-			continue;
-		}
-
-		Event &e = staging.eventRows[count];
-		memset(&e, 0, sizeof(e));
-		// Which side the opened token is on decides the word. An event naming it on neither side is
-		// not an event about it, so it is dropped: a swap between two other tokens listed under this
-		// token's name is the same class of lie as a holder list under the wrong name.
-		if (sameAddress(toAddress, job.address)) {
-			e.buy = true;
-			snprintf(e.side, sizeof(e.side), "BUY");
-			shortAddress(fromAddress, e.counter, sizeof(e.counter));
-		} else if (sameAddress(fromAddress, job.address)) {
-			e.buy = false;
-			snprintf(e.side, sizeof(e.side), "SELL");
-			shortAddress(toAddress, e.counter, sizeof(e.counter));
-		} else {
-			continue;
-		}
-		formatBigUsd(numberOf(either(from, "amount_usd", "amountUsd")), e.value, sizeof(e.value));
-		count++;
-	}
+	const size_t count = anchor_detail::readActivity(doc, job.address, staging.eventRows, MAX_EVENTS);
 	staging.eventCount = count;
 	staging.activity = count == 0 ? State{Status::Online, "no swaps came back for this token"}
 	                              : State{Status::Online, "up to date"};
@@ -984,12 +816,12 @@ void openDetail(size_t index)
 	copyBounded(detailStore.address, sizeof(detailStore.address), t.address);
 	copyBounded(detailStore.chain, sizeof(detailStore.chain), t.chain);
 
-	// The one place a row's own strings become a URL. `urlSafe` is what stands between a chain name
+	// The one place a row's own strings become a URL. `segmentSafe` is what stands between a chain name
 	// off the network and a path this unit never meant to request — see its comment. A row that
 	// fails it still opens: Overview draws from the row itself and needs no request at all, and the
 	// other two facets say plainly that there is nothing to ask for rather than showing a spinner
 	// forever.
-	if (!urlSafe(t.chain) || !urlSafe(t.address)) {
+	if (!segmentSafe(t.chain) || !segmentSafe(t.address)) {
 		detailOpen = true;
 		detailStore.holders = {Status::Failed, "this token's address is not one we can ask about"};
 		detailStore.activity = detailStore.holders;

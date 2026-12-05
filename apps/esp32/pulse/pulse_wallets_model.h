@@ -6,6 +6,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../../../opensea/core/endpoints.h"
+#include "../../../opensea/core/wallets.h"
+
 /*
  * The wallets a unit adds up, as a list somebody edits on the glass, with no LVGL and no NVS in it.
  *
@@ -16,10 +19,10 @@
  */
 namespace pulse_wallets {
 
-constexpr size_t CAPACITY = 12; /* feed::MAX_WALLETS: what one portfolio pass asks about */
-constexpr size_t ADDRESS_MAX = 64;
+constexpr size_t CAPACITY = anchor_wallets::MAX_WALLETS; /* what one portfolio pass asks about */
+constexpr size_t ADDRESS_MAX = anchor_wallets::ADDRESS_MAX;
 constexpr size_t LABEL_MAX = 32;
-constexpr size_t QUERY_MAX = 48;
+constexpr size_t QUERY_MAX = anchor_endpoints::ACCOUNT_QUERY_MAX;
 
 struct Entry {
 	char address[ADDRESS_MAX + 1];
@@ -44,24 +47,13 @@ inline bool isEvmAddress(const char *text)
 }
 
 /*
- * Whether `text` may be sent to OpenSea's accounts endpoint as a path segment.
- *
- * Letters, digits, `_`, `-` and `.`: enough for any OpenSea username and any ENS name, and nothing
- * that means something in a URL. `..` is refused outright, and so is a leading or trailing dot, so a
- * query can never climb out of `/accounts/`.
+ * Whether `text` may be sent to OpenSea's accounts endpoint as a path segment: letters, digits, `_`,
+ * `-` and `.`, with `..` and a leading or trailing dot refused. The rule belongs to the endpoint, so it
+ * lives beside the builder in opensea/core/endpoints.h.
  */
 inline bool querySane(const char *text)
 {
-	if (text == nullptr) return false;
-	const size_t length = strlen(text);
-	if (length < 2 || length > QUERY_MAX) return false;
-	if (text[0] == '.' || text[length - 1] == '.' || strstr(text, "..") != nullptr) return false;
-	for (size_t i = 0; i < length; i++) {
-		const char c = text[i];
-		const bool ok = isalnum((unsigned char)c) || c == '_' || c == '-' || c == '.';
-		if (!ok) return false;
-	}
-	return true;
+	return anchor_endpoints::accountQuerySafe(text);
 }
 
 /* Leading and trailing spaces off, the way a keypad leaves them. */

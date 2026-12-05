@@ -1,0 +1,84 @@
+{
+  "holders": [
+    {
+      "quantity": "44439780.099628728",
+      "percentage_held": 5.83418,
+      "usd_value": "1833074.38657259",
+      "owner_address": "Beqv6dzTcjV2eodo8RRXCiCcnSYrS1vkQKhfqwHXqeit",
+      "owner_display_name": null
+    },
+    {
+      "quantity": "20706062.400516325",
+      "percentage_held": 2.7183504,
+      "usd_value": "854094.06950412",
+      "owner_address": "4j9kCRiUzPJ954qh8MQV4idnJB2HQ4daaNn4R6SrTBpL",
+      "owner_display_name": null
+    },
+    {
+      "quantity": "19806015.232942948",
+      "percentage_held": 2.6001897,
+      "usd_value": "816968.47154015",
+      "owner_address": "BmDYcavQw3hKZAvXQt5QMkj5dBtpmhCCGJkH26SRkPxA",
+      "owner_display_name": null
+    },
+    {
+      "quantity": "14501435.562380411",
+      "percentage_held": 1.9037894,
+      "usd_value": "598162.50301730",
+      "owner_address": "F5hkYsi8JxjyA2JHN5CA7MbnnhWubkXB2ZQB7Gkaxqs6",
+      "owner_display_name": null
+    },
+    {
+      "quantity": "11501051.511292996",
+      "percentage_held": 1.5098906,
+      "usd_value": "474401.15357770",
+      "owner_address": "9BMzTpSo4URse1oN666pmexhdjpU1vA5p7LtroCFQdLU",
+      "owner_display_name": null
+    },
+    {
+      "quantity": "10213057.440330412",
+      "percentage_held": 1.3407991,
+      "usd_value": "421273.32674674",
+      "owner_address": "7FDFjmRS6qtwbFHDhmPYNzJhuEdP9Rpfeeu3sKULEmsk",
+      "owner_display_name": null
+    },
+    {
+      "quantity": "10133738.686837765",
+      "percentage_held": 1.3303858,
+      "usd_value": "418001.54693424",
+      "owner_address": "4UrFSCrGxgoCtCUBAEZq7ZmPK3Pczkxx7PwYnkBMi1KR",
+      "owner_display_name": null
+    },
+    {
+      "quantity": "10017008.647228822",
+      "percentage_held": 1.3150612,
+      "usd_value": "413186.60758775",
+      "owner_address": "AfrddTGYwCVEQB1gxCAhR8i48o6qtxYqksdVkeLudEhg",
+      "owner_display_name": null
+    },
+    {
+      "quantity": "9319352.155834036",
+      "percentage_held": 1.2234709,
+      "usd_value": "384409.32196359",
+      "owner_address": "4Hw4QR35CHmfU99MRTZPUwU6h1zzToaw5yBW2pu6BP5x",
+      "owner_display_name": null
+    },
+    {
+      "quantity": "8927394.04289001",
+      "percentage_held": 1.1720135,
+      "usd_value": "368241.63670871",
+      "owner_address": "7a8xxAJBELDo6P9dikSYctdw6ce8F4mWr3ahcAD8Ao49",
+      "owner_display_name": null
+    }
+  ],
+  "total_count": 120836,
+  "distribution": {
+    "total_holders": 120836,
+    "top_holders_count": 250,
+    "top_holders_concentration": 68.917946,
+    "top_one_percent_concentration": 72.425545,
+    "health_score": 92,
+    "health_label": "STRONG"
+  },
+  "next": "Wzg5MjczOTQwNDI4OTAwMTAsIjdhOHh4QUpCRUxEbzZQOWRpa1NZY3RkdzZjZThGNG1XcjNhaGNBRDhBbzQ5Il0"
+}

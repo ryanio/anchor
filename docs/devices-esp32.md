@@ -42,11 +42,14 @@ state, after checking the request generation. Previous wallet totals are cleared
 list changes. Transport phases and response-body time are bounded; cancellation lets the worker
 unwind its own HTTP/TLS objects.
 
-Trending rows are read with the Cardputer's reader, `opensea/core/trending_rows.h`, and prices,
-volumes, changes and portfolio totals are formatted with its rules from
-`platform/common/display_format.h`. Cached readings describe their age with
-`platform/common/freshness.h`. `sim esp32` runs the shared reader over a captured live trending
-response in `opensea/fixtures/`.
+The OpenSea requests and readers are the ones the Cardputer uses, in `opensea/core/`: the request
+URLs (`endpoints.h`), the trending reader (`trending_rows.h`), the portfolio reader and its
+wallet sum and coverage (`portfolio.h`), the wallet list (`wallets.h`) and the account lookup
+(`account.h`). Prices, volumes, changes and portfolio totals are formatted with the rules in
+`platform/common/display_format.h`, and cached readings describe their age with
+`platform/common/freshness.h`. The feed keeps the transport: TLS, the worker task and request
+generations. `sim esp32` runs the firmware host tests, which read every recorded response in
+`opensea/fixtures/` through the shared core.
 
 Up to four successfully joined networks are remembered. Selecting a remembered network reuses its
 password. A failed replacement preserves and restores the previous good configuration. Wi-Fi
