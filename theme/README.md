@@ -66,8 +66,22 @@ on a surface, add the pair to `PAIRS` in `scripts/check-contrast.ts` in the same
 and a colour that looks good but fails WCAG AA cannot land.
 
 ```bash
-node scripts/check-contrast.ts    # 38 pairs, light and dark
+node scripts/check-contrast.ts    # light and dark page pairs, then the handhelds' pairs
 ```
+
+### The handhelds
+
+The Cardputer and the ESP32 cannot read CSS, so their palettes are the `--cardputer-*` and
+`--pulse-*` tokens at the end of `tokens.css`, and `scripts/device-theme.ts` writes them into C++
+headers: `apps/cardputer/src/brand_palette.h` and `platform/esp32/src/pulse_palette.h`. Change a
+device colour in `tokens.css`, run the script, and commit both. CI runs it with `--check` and fails
+when a header is out of date, and `check-contrast.ts` checks each screen's text pairs as
+`DEVICE_PAIRS`.
+
+The tokens live in this file rather than in a JSON beside it because this file is already the one
+the contrast gate reads, and three of the Cardputer's roles are the site's own `--depth-950`,
+`--foam-50` and `--current-dark`, referenced with `var()` so they cannot drift apart. The ESP32
+keeps its Tokyo Night palette; `pulse_design.h` records how those values were chosen.
 
 ## The components
 

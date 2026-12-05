@@ -3,6 +3,8 @@
 
 #include <lvgl.h>
 
+#include "pulse_palette.h"
+
 /*
  * The design system for this firmware: one palette, one spacing scale, one type scale, and the four
  * shapes of screen this device has.
@@ -90,19 +92,8 @@ constexpr int32_t SAFE_H = PANEL_H - 2 * INSET; /* 408 */
  * network that happens to carry no encryption. A role named for its meaning is harder to misuse than
  * a role named for its hue.
  */
-namespace colour {
-constexpr uint32_t ground = 0x0A0B10;    /* behind everything: near black, which an AMOLED does not light */
-constexpr uint32_t surface = 0x14161F;   /* the card a reading sits on */
-constexpr uint32_t raised = 0x1D2030;    /* a key, a button, a list row — a thing you can press */
-constexpr uint32_t edge = 0x262A3A;      /* borders and rules */
-constexpr uint32_t ink = 0xC0CAF5;       /* what you are meant to read */
-constexpr uint32_t ink_dim = 0x7A83AE;   /* what labels the thing you are meant to read: 5.3:1 on ground */
-constexpr uint32_t ink_faint = 0x5F6788; /* metadata, at large sizes only: 3.5:1 on ground */
-constexpr uint32_t accent = 0x7AA2F7;    /* in progress, or the thing to press */
-constexpr uint32_t good = 0x9ECE6A;      /* it went up, or it worked */
-constexpr uint32_t bad = 0xF7768E;       /* it went down, or it failed */
-constexpr uint32_t warn = 0xE0AF68;      /* notice this, without saying it went wrong */
-}  // namespace colour
+/* `colour::ground` through `colour::warn` are in pulse_palette.h, generated from the `--pulse-*`
+ * tokens in theme/tokens.css by scripts/device-theme.ts. Change a colour there, not here. */
 
 /*
  * A tone is a meaning. The colour is looked up from it.

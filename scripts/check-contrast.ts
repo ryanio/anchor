@@ -105,9 +105,33 @@ const darkOnly = scope("@media (prefers-color-scheme: dark)");
 const dark = new Map(base);
 for (const [k, v] of darkOnly) dark.set(k, v);
 
-for (const [name, vars] of [
-  ["light", base],
-  ["dark", dark],
+// The handhelds have one fixed dark palette each (the `--cardputer-*` and `--pulse-*` tokens), so
+// their pairs are checked once rather than per page theme. These are the text colours each screen
+// draws on its ground and its cards.
+const DEVICE_PAIRS: Pair[] = [
+  { fg: "cardputer-fg", bg: "cardputer-bg", min: 4.5, note: "Cardputer text" },
+  { fg: "cardputer-fg", bg: "cardputer-panel", min: 4.5, note: "Cardputer text on a card" },
+  { fg: "cardputer-dim", bg: "cardputer-bg", min: 4.5, note: "Cardputer labels" },
+  { fg: "cardputer-dim", bg: "cardputer-panel", min: 4.5, note: "Cardputer labels on a card" },
+  { fg: "cardputer-accent", bg: "cardputer-bg", min: 4.5, note: "Cardputer titles and selection" },
+  { fg: "cardputer-good", bg: "cardputer-bg", min: 4.5, note: "Cardputer, up" },
+  { fg: "cardputer-bad", bg: "cardputer-bg", min: 4.5, note: "Cardputer, down" },
+  { fg: "cardputer-warn", bg: "cardputer-bg", min: 4.5, note: "Cardputer, notice" },
+  { fg: "pulse-ink", bg: "pulse-ground", min: 4.5, note: "ESP32 text" },
+  { fg: "pulse-ink", bg: "pulse-surface", min: 4.5, note: "ESP32 text on a reading card" },
+  { fg: "pulse-ink-dim", bg: "pulse-ground", min: 4.5, note: "ESP32 labels and sentences" },
+  { fg: "pulse-ink-dim", bg: "pulse-surface", min: 4.5, note: "ESP32 labels on a reading card" },
+  { fg: "pulse-ink-faint", bg: "pulse-ground", min: 3.0, note: "ESP32 metadata, large sizes only" },
+  { fg: "pulse-accent", bg: "pulse-surface", min: 4.5, note: "ESP32 in progress" },
+  { fg: "pulse-good", bg: "pulse-surface", min: 4.5, note: "ESP32, up" },
+  { fg: "pulse-bad", bg: "pulse-surface", min: 4.5, note: "ESP32, down" },
+  { fg: "pulse-warn", bg: "pulse-surface", min: 4.5, note: "ESP32, notice" },
+];
+
+for (const [name, vars, pairs] of [
+  ["light", base, PAIRS],
+  ["dark", dark, PAIRS],
+  ["devices", base, DEVICE_PAIRS],
 ] as const) {
   const get = (k: string) => {
     const raw = vars.get(k);
@@ -116,7 +140,7 @@ for (const [name, vars] of [
   };
 
   console.log(`\n${name}:`);
-  for (const p of PAIRS) {
+  for (const p of pairs) {
     const r = ratio(get(p.fg), get(p.bg));
     const ok = r >= p.min;
     if (!ok) failed++;

@@ -905,6 +905,11 @@ prints: `[ok]` rather than enter, `[del]`, `[esc]`, `[tab]`, `[fn]`, and capital
   Anchor. flint's carousel also stopped wrapping below four views while the selection wrapped
   anyway, which left a three-view unit selecting the first card without moving the strip.
 
+Both handhelds take their colours from `theme/tokens.css`. The `--cardputer-*` and `--pulse-*`
+tokens are generated into `apps/cardputer/src/brand_palette.h` and `platform/esp32/src/pulse_palette.h`
+by `node scripts/device-theme.ts`, CI fails when a header is out of date, and the contrast check now
+covers each screen's text pairs. No colour changed.
+
 ### Removed
 
 The USB host links to the Cardputer and the ESP32 are gone. Both devices fetch and draw on their own,
