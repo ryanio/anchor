@@ -109,17 +109,14 @@ comments: wait for green, press a key, see your time. Copy it.
    before each scripted key, 420 ms apart. Without `--shot`, and with a display, the program opens a
    window you can type into.
 5. Build the firmware: `node scripts/device.ts build cardputer`.
-6. Flash it. Plug the Cardputer in over USB C and find its port (`ls /dev/cu.usbmodem*` on a Mac),
-   then from this directory:
+6. Flash it over USB C from the repository root:
 
    ```bash
-   pio run -e cardputer-adv-anchor -t upload --upload-port /dev/cu.usbmodemXXXX
+   node scripts/device.ts flash cardputer
    ```
 
-   Use the PlatformIO the bootstrap installed (`.cache/device/platformio/venv/bin/pio` at the
-   repository root) if `pio` is not on your path. A `node scripts/device.ts flash cardputer` command
-   is being added and may exist by the time you read this: run `node scripts/device.ts` with no
-   arguments to see.
+   It finds the port, checks the chip, and writes only the app, so saved Wi-Fi survives. Add
+   `--port /dev/cu.usbmodemXXXX` when more than one board is plugged in.
 
 The view contract (the five hooks, the status bar, keys, colours, storage) is in
 [`platform/cardputer/docs/APPS.md`](../../platform/cardputer/docs/APPS.md). Two traps the template already avoids: a line with a
