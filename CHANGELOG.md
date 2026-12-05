@@ -692,6 +692,13 @@ assuming it, so a machine without one shows the command exactly as before.
 
 ### Fixed
 
+Swiping a list on the ESP32 (Wi-Fi networks, Wallets, Explore) no longer flashes the row the finger
+started on. A row lights only after a finger rests on it for 120 ms, or briefly on a tap that
+scrolled nothing, and a scroll clears it. The old 90 ms delayed transition never delayed anything:
+LVGL 9.2 also started the row's undelayed default-state transition on press, and the default
+theme's pressed darken and grow applied at touch-down too. The sim's `wifi-drag` scenario fails if a
+drag changes any row's colour, filter or size.
+
 The Cardputer no longer reboots when a token is closed before its holders arrive, or when a response
 stalls for more than five seconds. The response reader waited for bytes in Arduino's
 `Stream::timedRead`, which spins for its whole 8 s timeout without yielding, and the task watchdog

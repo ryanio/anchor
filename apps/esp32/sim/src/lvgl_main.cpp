@@ -104,6 +104,85 @@ bool allow_corners = false;
 int shot_index = 0;
 
 /*
+ * `--expect-steady-drag`: a drag moves the list and changes nothing else on the glass.
+ *
+ * LVGL marks the object under a finger pressed the moment it lands and only turns the press into a
+ * scroll after 10 px of travel, so any pressed style that applies at once shows on the row a swipe
+ * started on before the list moves. On the unit that read as the row flashing at the start of every
+ * swipe. This takes the colour, filter and size of every object when a drag is queued and fails the
+ * run if any of them differs on any pass while the finger is down or just after it lifts. It also
+ * fails if nothing scrolled, so a drag that missed the list cannot pass by doing nothing.
+ */
+struct Look {
+  lv_obj_t *obj = nullptr;
+  uint32_t bg = 0;
+  lv_opa_t filter = 0;
+  int32_t grow_w = 0;
+  int32_t grow_h = 0;
+  int32_t scroll_y = 0;
+};
+bool expect_steady_drag = false;
+std::vector<Look> drag_before;
+uint32_t drag_watch_until = 0;
+bool drag_scrolled = false;
+std::vector<std::string> drag_changes;
+
+Look lookOf(lv_obj_t *obj) {
+  Look look;
+  look.obj = obj;
+  look.bg = lv_color_to_u32(lv_obj_get_style_bg_color(obj, LV_PART_MAIN));
+  look.filter = lv_obj_get_style_color_filter_opa(obj, LV_PART_MAIN);
+  look.grow_w = lv_obj_get_style_transform_width(obj, LV_PART_MAIN);
+  look.grow_h = lv_obj_get_style_transform_height(obj, LV_PART_MAIN);
+  look.scroll_y = lv_obj_get_scroll_y(obj);
+  return look;
+}
+
+void collectLooks(lv_obj_t *obj, std::vector<Look> &out) {
+  if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) return;
+  out.push_back(lookOf(obj));
+  const uint32_t n = lv_obj_get_child_count(obj);
+  for (uint32_t i = 0; i < n; i++) collectLooks(lv_obj_get_child(obj, (int32_t)i), out);
+}
+
+void watchDrag(uint32_t hold_ms) {
+  drag_before.clear();
+  collectLooks(lv_screen_active(), drag_before);
+  /* Past the lift by more than the release transition, so a highlight that lands late still counts. */
+  drag_watch_until = millis() + hold_ms + 200;
+}
+
+void checkDrag() {
+  if (drag_watch_until == 0) return;
+  if (millis() > drag_watch_until) {
+    drag_watch_until = 0;
+    return;
+  }
+  std::vector<Look> now;
+  collectLooks(lv_screen_active(), now);
+  for (const Look &after : now) {
+    for (const Look &before : drag_before) {
+      if (before.obj != after.obj) continue;
+      if (after.scroll_y != before.scroll_y) drag_scrolled = true;
+      if (after.bg != before.bg || after.filter != before.filter || after.grow_w != before.grow_w ||
+          after.grow_h != before.grow_h) {
+        lv_area_t at;
+        lv_obj_get_coords(after.obj, &at);
+        char line[200];
+        snprintf(line, sizeof(line),
+                 "t=%ums state %x obj at (%d,%d) %dx%d: bg %06x->%06x filter %u->%u grow %d,%d->%d,%d",
+                 (unsigned)millis(), (unsigned)lv_obj_get_state(after.obj), (int)at.x1, (int)at.y1, (int)lv_area_get_width(&at),
+                 (int)lv_area_get_height(&at), (unsigned)before.bg, (unsigned)after.bg, (unsigned)before.filter,
+                 (unsigned)after.filter, (int)before.grow_w, (int)before.grow_h, (int)after.grow_w,
+                 (int)after.grow_h);
+        drag_changes.emplace_back(line);
+      }
+      break;
+    }
+  }
+}
+
+/*
  * What the screen says, read out of LVGL's own object tree.
  *
  * Not out of the framebuffer, and not out of a text log the way `gfx_sim.cpp` keeps one for
@@ -476,6 +555,8 @@ void usage() {
       "  --example           open the template screen (pulse_example) after setup\n"
       "  --party SCENE       open Party after setup with computer players: host, join or hostleft\n"
       "  --drag X,Y,X2,Y2[,MS]  a finger that moves in a straight line, then lifts\n"
+      "  --expect-steady-drag  fail if a drag changes any object's colour, filter or size, or\n"
+      "                      scrolls nothing\n"
       "  --imu \"MS:X,Y,Z MS:shake ...\"  a timeline for the scripted QMI8658, milli-g\n"
       "  --plug-at MS        the USB cable goes in at MS (needs --battery for a PMU)\n"
       "  --codec             an ES8311 answers at 0x18, so the chirp path configures it\n"
@@ -592,6 +673,8 @@ int main(int argc, char **argv) {
     } else if (strcmp(arg, "--battery") == 0 && more) {
       parseBattery(argv[++i]);
       power_wired = true;
+    } else if (strcmp(arg, "--expect-steady-drag") == 0) {
+      expect_steady_drag = true;
     } else if (strcmp(arg, "--allow-corners") == 0) {
       allow_corners = true;
     } else if (strcmp(arg, "--companion") == 0) {
@@ -712,6 +795,7 @@ int main(int argc, char **argv) {
             printf("  drag (%d,%d) to (%d,%d) over %ums\n", (int)step.x, (int)step.y, (int)step.x2,
                    (int)step.y2, (unsigned)step.hold_ms);
             pulse_touch::simQueueDrag(step.x, step.y, step.x2, step.y2, step.hold_ms);
+            if (expect_steady_drag) watchDrag(step.hold_ms);
           } else {
             printf("  touch (%d,%d)%s", (int)step.x, (int)step.y, step.hold_ms == 0 ? "\n" : "");
             if (step.hold_ms != 0) printf(" held %ums\n", (unsigned)step.hold_ms);
@@ -726,6 +810,7 @@ int main(int argc, char **argv) {
     }
 
     loop();
+    checkDrag();
     /*
      * One millisecond per pass on top of whatever `loop()` slept.
      *
@@ -793,6 +878,14 @@ int main(int argc, char **argv) {
   for (const auto &expected : expectedSerial) {
     if (after_boot.find(expected) == std::string::npos) {
       fprintf(stderr, "sim: expected serial output missing: %s\n", expected.c_str());
+      return 1;
+    }
+  }
+  if (expect_steady_drag) {
+    for (const auto &change : drag_changes) fprintf(stderr, "sim: changed during a drag: %s\n", change.c_str());
+    if (!drag_changes.empty()) return 1;
+    if (!drag_scrolled) {
+      fprintf(stderr, "sim: --expect-steady-drag, but the drag scrolled nothing\n");
       return 1;
     }
   }

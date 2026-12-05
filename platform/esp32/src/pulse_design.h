@@ -376,7 +376,8 @@ ChooserView buildChooser(lv_obj_t *parent, const char *title, const char *action
 /* Style one row of a chooser's list. Called per row because the list is rebuilt from data. */
 void styleChooserRow(lv_obj_t *row);
 
-/* Delay a list row's pressed colours so a swipe scrolls without flashing the row it started on. */
+/* Light a list row only after a short rest or on a tap, so a swipe never flashes the row it started
+ * on. Rows in a `buildChooser` list only: the input-device callbacks that drive it start there. */
 void delayPressHighlight(lv_obj_t *row);
 
 /* False when the current press stopped a coasting list or a list scrolled during it. A list row's
