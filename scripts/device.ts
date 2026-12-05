@@ -1369,6 +1369,19 @@ function simEsp32(root: string, paths: DevicePaths, manifest: Toolchain, runner:
       extra: ["--wait", "--tap", "180,398"],
       labels: ["Hidden network"],
     },
+    // A swipe up the crowded list scrolls it and lights no row on the way. The theme's pressed
+    // darken and grow landed at touch-down, before the 10 px scroll threshold, so every swipe flashed
+    // the row it started on.
+    {
+      name: "wifi-drag",
+      networks: Array.from(
+        { length: 32 },
+        (_, i) => `Conference-${i.toString().padStart(2, "0")}-long-network-name:-${35 + i}`,
+      ).join(","),
+      taps: "295,46 295,398",
+      extra: ["--wait", "--expect-steady-drag", "--drag", "180,320,180,130,400", "--wait"],
+      labels: ["32 networks, strongest first."],
+    },
   ];
   for (const scenario of cases) {
     runner.run(

@@ -729,8 +729,6 @@ void styleChooserRow(lv_obj_t *row)
 	/* Clear of the scrollbar, which the list draws inside its own right edge. Without this a row's
 	 * trailing metadata ends underneath it and reads as clipped even though the label fits. */
 	lv_obj_set_style_pad_right(row, space::md + 6, LV_PART_MAIN);
-	lv_obj_set_style_bg_color(row, hex(colour::accent), LV_PART_MAIN | LV_STATE_PRESSED);
-	lv_obj_set_style_text_color(row, hex(colour::ground), LV_PART_MAIN | LV_STATE_PRESSED);
 	delayPressHighlight(row);
 }
 
@@ -747,7 +745,7 @@ void styleChooserRow(lv_obj_t *row)
  *
  * One callback on the input device and one per list, not two per row: a 32-network scan built 64
  * extra event descriptors in the LVGL pool, and the crowded-scan scenario ran out of room for a
- * layer buffer it had fitted before.
+ * layer buffer it had fitted before. The press highlight below rides on the same callbacks.
  */
 constexpr uint32_t COASTING_MS = 120;
 
@@ -755,15 +753,104 @@ uint32_t lastListScrollMs = 0;
 uint32_t contactStartedMs = 0;
 bool contactStoppedCoast = false;
 
+/*
+ * A row in a scrolling list lights up only once a finger has rested on it, or on a real tap.
+ *
+ * LVGL marks the row under a finger pressed the moment it lands, and a swipe only becomes a scroll
+ * after 10 px of travel, so a pressed style flashed the row a swipe started on before the list moved:
+ * reported as "it highlights a row first and then it kinda glitchy".
+ *
+ * A delayed style transition does not fix it in LVGL 9.2. `update_obj_state` starts a transition
+ * for every style that matches the new state, so a press ran the row's default-state transition
+ * (no delay) alongside the delayed pressed one, and the row started fading to accent at once. The
+ * default theme's own pressed darken and grow on list buttons also landed at touch-down.
+ *
+ * So a row has no pressed style at all. The highlight is `LIT`, a state this file sets: after
+ * `PRESS_HIGHLIGHT_DELAY_MS` if the row is still pressed (a scroll clears LVGL's pressed state
+ * first), or for `TAP_FLASH_MS` when a finger lifts sooner on a tap that scrolled nothing. A scroll
+ * clears it. The sim's `wifi-drag` scenario holds this with `--expect-steady-drag`.
+ */
+constexpr lv_state_t LIT = LV_STATE_USER_1;
+constexpr uint32_t PRESS_HIGHLIGHT_DELAY_MS = 120;
+constexpr uint32_t TAP_FLASH_MS = 120;
+
+lv_obj_t *waitingRow = nullptr; /* pressed, not yet lit */
+lv_obj_t *litRow = nullptr;
+lv_timer_t *highlightTimer = nullptr;
+
+/* Rows are rebuilt from scan results while a finger may be down, so a remembered row is checked. */
+bool alive(lv_obj_t *obj)
+{
+	return obj != nullptr && lv_obj_is_valid(obj);
+}
+
+void unlight()
+{
+	if (alive(litRow)) lv_obj_remove_state(litRow, LIT);
+	litRow = nullptr;
+}
+
+void light(lv_obj_t *row)
+{
+	unlight();
+	lv_obj_add_state(row, LIT);
+	litRow = row;
+}
+
+void armHighlightTimer(uint32_t ms)
+{
+	if (highlightTimer == nullptr) return;
+	lv_timer_set_period(highlightTimer, ms);
+	lv_timer_reset(highlightTimer);
+	lv_timer_resume(highlightTimer);
+}
+
+void onHighlightTimer(lv_timer_t *timer)
+{
+	lv_timer_pause(timer);
+	lv_obj_t *row = waitingRow;
+	waitingRow = nullptr;
+	if (row == nullptr) {
+		unlight(); /* a tap's flash has run its time */
+	} else if (alive(row) && lv_obj_has_state(row, LV_STATE_PRESSED)) {
+		light(row);
+	}
+}
+
 void onListScroll(lv_event_t *)
 {
 	lastListScrollMs = lv_tick_get();
+	waitingRow = nullptr;
+	unlight();
 }
 
-void onContactStarted(lv_event_t *)
+void onContactStarted(lv_event_t *event)
 {
 	contactStartedMs = lv_tick_get();
 	contactStoppedCoast = lastListScrollMs != 0 && contactStartedMs - lastListScrollMs < COASTING_MS;
+	unlight();
+	lv_obj_t *target = (lv_obj_t *)lv_event_get_param(event);
+	waitingRow = target != nullptr && lv_obj_has_flag(target, LV_OBJ_FLAG_USER_1) ? target : nullptr;
+	if (waitingRow != nullptr) {
+		armHighlightTimer(PRESS_HIGHLIGHT_DELAY_MS);
+	} else if (highlightTimer != nullptr) {
+		lv_timer_pause(highlightTimer);
+	}
+}
+
+/* `RELEASED` reaches the input device before the row's `CLICKED`, so a tap's flash is up before the
+ * click handler runs, whether or not that handler then leaves the screen. */
+void onContactEnded(lv_event_t *)
+{
+	lv_obj_t *row = waitingRow;
+	waitingRow = nullptr;
+	if (alive(row) && listTapAllowed()) {
+		light(row);
+		armHighlightTimer(TAP_FLASH_MS);
+		return;
+	}
+	unlight();
+	if (highlightTimer != nullptr) lv_timer_pause(highlightTimer);
 }
 
 void watchContacts()
@@ -773,6 +860,9 @@ void watchContacts()
 	lv_indev_t *indev = lv_indev_get_next(nullptr);
 	if (indev == nullptr) return;
 	lv_indev_add_event_cb(indev, onContactStarted, LV_EVENT_PRESSED, nullptr);
+	lv_indev_add_event_cb(indev, onContactEnded, LV_EVENT_RELEASED, nullptr);
+	highlightTimer = lv_timer_create(onHighlightTimer, PRESS_HIGHLIGHT_DELAY_MS, nullptr);
+	lv_timer_pause(highlightTimer);
 	watching = true;
 }
 
@@ -782,32 +872,28 @@ bool listTapAllowed()
 	return !contactStoppedCoast && !scrolledSincePress;
 }
 
-/*
- * A row in a scrolling list lights up only once a finger has rested on it.
- *
- * LVGL marks the row under a finger pressed the moment it lands, and a swipe only becomes a scroll
- * after 10 px of travel, so every swipe flashed the row it started on before the list moved: reported
- * as "it highlights a row first and then it kinda glitchy". The pressed colours now wait
- * `PRESS_HIGHLIGHT_DELAY_MS`, and a scroll that starts sooner clears the pressed state before they
- * appear. The release side needs a transition of its own: LVGL only replaces a pending transition
- * with a newer one, so without it the delayed highlight would still land after the finger had gone.
- */
-constexpr uint32_t PRESS_HIGHLIGHT_DELAY_MS = 90;
-
 void delayPressHighlight(lv_obj_t *row)
 {
+	/*
+	 * The theme's pressed styles go: a 35/255 darken and a few pixels of grow on list buttons, and on
+	 * plain buttons (the Explore rows) its pressed transition too. All of them land at touch-down.
+	 */
+	lv_obj_remove_style(row, nullptr, LV_PART_MAIN | LV_STATE_PRESSED);
+	lv_obj_set_style_bg_color(row, hex(colour::accent), LV_PART_MAIN | LIT);
+	lv_obj_set_style_text_color(row, hex(colour::ground), LV_PART_MAIN | LIT);
+	/*
+	 * One transition, on the default state, so it is the only one that matches either way. It
+	 * replaces the theme's delayed one on buttons, which would hold the highlight 70 ms past a scroll.
+	 */
 	static const lv_style_prop_t props[] = {LV_STYLE_BG_COLOR, LV_STYLE_TEXT_COLOR, LV_STYLE_PROP_INV};
-	static lv_style_transition_dsc_t pressIn;
-	static lv_style_transition_dsc_t pressOut;
+	static lv_style_transition_dsc_t fade;
 	static bool ready = false;
 	if (!ready) {
-		lv_style_transition_dsc_init(&pressIn, props, lv_anim_path_linear, 60, PRESS_HIGHLIGHT_DELAY_MS,
-		                             nullptr);
-		lv_style_transition_dsc_init(&pressOut, props, lv_anim_path_linear, 60, 0, nullptr);
+		lv_style_transition_dsc_init(&fade, props, lv_anim_path_linear, 40, 0, nullptr);
 		ready = true;
 	}
-	lv_obj_set_style_transition(row, &pressIn, LV_PART_MAIN | LV_STATE_PRESSED);
-	lv_obj_set_style_transition(row, &pressOut, LV_PART_MAIN);
+	lv_obj_set_style_transition(row, &fade, LV_PART_MAIN);
+	lv_obj_add_flag(row, LV_OBJ_FLAG_USER_1); /* what `onContactStarted` looks for */
 }
 
 /* ---------------------------------------------------------------------------------- the input --- */
