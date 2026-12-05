@@ -57,7 +57,8 @@ These commands compile and simulate. They do not flash hardware. See
 [`docs/device-development.md`](../../docs/device-development.md) for the shared workflow and cache
 locations.
 
-The Anchor profile includes Anchor, Floor Guess, Maze, Calm, Reflex, and the network Setup view.
+The Anchor profile includes Anchor, Floor Guess, Party, Maze, Calm, Reflex, and the network Setup
+view.
 Anchor reads public OpenSea data directly when a read-only API key is present in the local secrets
 header. Without one, the reader compiles to an explicit disabled state. Secrets remain local and are
 never passed on the command line or committed.
@@ -65,8 +66,9 @@ never passed on the command line or committed.
 Floor Guess is higher or lower on the trending tokens Anchor fetches: one card shows its 24h volume
 or 24h move, and you call whether the next card's is higher or lower. It runs Anchor's own fetch
 (`standalone.cpp`, the same worker and endpoint), and deals from a saved deck dated 2026-09-23 when
-there is no key, no Wi-Fi, or no list yet. The screen says which deck it is. Reflex is the small
-template game in the section after next.
+there is no key, no Wi-Fi, or no list yet. The screen says which deck it is. Party is the same
+question for a whole table of units at once, over ESP-NOW; [docs/party.md](../../docs/party.md) has
+how to start a room. Reflex is the small template game in the section after next.
 
 ## A view must be named in `FLINT_PROFILE_VIEWS` or it never appears
 
@@ -75,7 +77,7 @@ is not enough to put it on the unit. flint only lets a view into the menu when i
 profile list in `platformio.ini`:
 
 ```ini
--DFLINT_PROFILE_VIEWS='"Anchor,Floor Guess,Maze,Calm,Reflex,Setup"'
+-DFLINT_PROFILE_VIEWS='"Anchor,Floor Guess,Party,Maze,Calm,Reflex,Setup"'
 ```
 
 A view missing from that list builds cleanly, links into the image, and is never shown. Nothing
@@ -100,10 +102,10 @@ comments: wait for green, press a key, see your time. Copy it.
 
    ```bash
    node scripts/device.ts sim cardputer
-   .cache/device/build/platformio/sim-anchor/program --shot /tmp/mygame --keys "5zz" --quit-after 4000
+   .cache/device/build/platformio/sim-anchor/program --shot /tmp/mygame --keys "6zz" --quit-after 4000
    ```
 
-   The menu card's digit is its position, so `5` opens the fifth view. `--shot` writes a PPM frame
+   The menu card's digit is its position, so `6` opens the sixth view (Reflex, today). `--shot` writes a PPM frame
    before each scripted key, 420 ms apart. Without `--shot`, and with a display, the program opens a
    window you can type into.
 5. Build the firmware: `node scripts/device.ts build cardputer`.
