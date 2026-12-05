@@ -14,6 +14,15 @@ becomes `## [0.1.0] - YYYY-MM-DD` at the moment the tag is pushed, and not befor
 
 ### Added
 
+Party mode: Higher or Lower for a table of Cardputers and ESP32 panels in one room, over ESP-NOW on
+channel 1 with no router. Any unit hosts, the others pick a name and join, and everyone answers the
+same question about two tokens from the 2026-09-23 trending deck in ten seconds, with a countdown, a
+reveal, a running scoreboard, chirps and a winner screen after seven rounds. Players who drop out of
+range keep their seat and score, and a vanished host is reported rather than waited on. Wi-Fi pauses
+while Party is open. The ESP32 opens it from a Party button on the home screen; on the Cardputer it is
+the third menu card. Range, coexistence with Wi-Fi and the sound have not been checked on units yet.
+See [docs/party.md](docs/party.md).
+
 The ESP32 is a desk charm. It dims after 30 seconds untouched and switches the panel off after 3
 minutes on battery (15 on USB) or as soon as it is laid face down; a touch, a shake or picking it up
 wakes it, and the touch that wakes it presses nothing. Shaking it makes the companion hop, turning it

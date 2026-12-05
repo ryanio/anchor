@@ -44,6 +44,11 @@
 #include "pulse_companion.h"
 #include "pulse_example.h"
 #include "pulse_fidget.h"
+#include "pulse_party.h"
+
+namespace party_radio {
+void simScene(const char *name);
+}
 #include "pulse_power.h"
 #include "pulse_settings.h"
 #include "pulse_ui.h"
@@ -469,6 +474,7 @@ void usage() {
       "  --companion         open the companion screen after setup\n"
       "  --fidget            open the fidget wheel after setup\n"
       "  --example           open the template screen (pulse_example) after setup\n"
+      "  --party SCENE       open Party after setup with computer players: host, join or hostleft\n"
       "  --drag X,Y,X2,Y2[,MS]  a finger that moves in a straight line, then lifts\n"
       "  --imu \"MS:X,Y,Z MS:shake ...\"  a timeline for the scripted QMI8658, milli-g\n"
       "  --plug-at MS        the USB cable goes in at MS (needs --battery for a PMU)\n"
@@ -498,6 +504,7 @@ int main(int argc, char **argv) {
   const char *face_name = nullptr;
   bool power_wired = false;
   bool open_fidget = false;
+  bool open_party = false;
   bool open_example = false;
   std::string expected_panel;
 
@@ -547,6 +554,9 @@ int main(int argc, char **argv) {
       power_wired = true;
     } else if (strcmp(arg, "--codec") == 0) {
       Wire.simSetCodec(true);
+    } else if (strcmp(arg, "--party") == 0 && more) {
+      party_radio::simScene(argv[++i]);
+      open_party = true;
     } else if (strcmp(arg, "--fidget") == 0) {
       open_fidget = true;
     } else if (strcmp(arg, "--example") == 0) {
@@ -668,6 +678,7 @@ int main(int argc, char **argv) {
   if (open_faces) pulse_settings::openFacePicker(true);
   if (open_fidget) pulse_fidget::open();
   if (open_example) pulse_example::open();
+  if (open_party) pulse_party::open();
   if (power_wired) printf("sim: %s\n", pulse_power::describe());
 
   if (!quiet) {

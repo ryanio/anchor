@@ -57,6 +57,7 @@ uint32_t joinAt = 0;
 uint32_t candidateFailedAt = 0;
 uint32_t scanDoneAt = 0;
 bool scanning = false;
+bool holding = false;
 net_lifecycle::Backoff retry;
 net_lifecycle::Revision connectionRevision;
 net_profiles::Profiles profiles;
@@ -208,6 +209,9 @@ void begin()
 
 void loop()
 {
+	if (holding) {
+		return;
+	}
 	if (st == Wifi::Joining && millis() >= joinAt) {
 		if (passphraseWorks()) {
 			st = Wifi::Online;
@@ -249,6 +253,28 @@ void reconnect()
 	retry.reset();
 	st = Wifi::Joining;
 	joinAt = millis() + JOIN_MS;
+}
+
+void hold(bool on)
+{
+	if (on == holding) {
+		return;
+	}
+	holding = on;
+	if (on) {
+		scanning = false;
+		connectionRevision.advance();
+		st = Wifi::Off;
+		Serial.println("net: radio lent out, not joining");
+		return;
+	}
+	Serial.println("net: radio back");
+	reconnect();
+}
+
+bool held()
+{
+	return holding;
 }
 
 Wifi state()

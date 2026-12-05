@@ -993,6 +993,35 @@ function simCardputer(root: string, paths: DevicePaths, manifest: Toolchain, run
     timeoutMs: 30_000,
   });
   assertShot(output);
+  // Party against computer players (`apps/party/party_bots.h`), in real time: a frame is taken
+  // before each key, 420 ms apart, so "z" (which Party ignores) and "a" outside a question are
+  // there to wait. "3" opens Party from the menu.
+  const party = [
+    // Host, three bots join, start, the countdown, a question, and A picked.
+    { name: "party-host", scene: "host", keys: `3zh${"z".repeat(6)}\n${"z".repeat(9)}azz` },
+    // Join the bot's room and play a two-round game on short clocks to the final scores.
+    { name: "party-final", scene: "quick", keys: `3z1${"a".repeat(58)}` },
+    // Join, and the bot host is switched off in round two.
+    { name: "party-hostleft", scene: "hostleft", keys: `3z1${"a".repeat(58)}` },
+  ];
+  for (const run of party) {
+    runner.run(
+      binary,
+      [
+        "--keys",
+        run.keys,
+        "--shot",
+        join(output, run.name),
+        "--quit-after",
+        String(run.keys.length * 420 + 1500),
+      ],
+      {
+        cwd: output,
+        env: { ...env, ANCHOR_PARTY_SIM: run.scene },
+        timeoutMs: 60_000,
+      },
+    );
+  }
   hostChecks(
     root,
     join(paths.platformioLibdeps, manifest.cardputer.simEnvironment, "ArduinoJson", "src"),
@@ -1241,6 +1270,94 @@ function simEsp32(root: string, paths: DevicePaths, manifest: Toolchain, runner:
       name: "face-home",
       taps: "46,46 184,126 330,170 269,400 184,400",
       labels: ["Explore", "Your wallets: $3,125 (6 of 6)"],
+    },
+    // Party: a desk of computer players from `apps/party/party_bots.h` over the real protocol. The
+    // companion's Party button opens it; Host a room, the bots join, Start, a pick, the reveal, the
+    // final scores, and a joined room whose host is switched off.
+    { name: "party-home", taps: "160,410", labels: ["Host a room", "Deck: OpenSea trending, 2026-09-23"] },
+    {
+      name: "party-lobby",
+      taps: "184,200",
+      extra: ["--party", "host", "--wait", "--wait", "--expect-visible-prefix", "Start"],
+      labels: ["Moon's room", "Deck: OpenSea trending, 2026-09-23"],
+    },
+    {
+      name: "party-question",
+      taps: "184,200",
+      extra: ["--party", "host", "--wait", "--wait", "--tap", "184,388", "--wait", "--wait", "--wait"],
+      labels: ["Higher price?", "Tap the bigger one", "STONK", "PENGU"],
+    },
+    {
+      name: "party-answered",
+      taps: "184,200",
+      extra: [
+        "--party",
+        "host",
+        "--wait",
+        "--wait",
+        "--tap",
+        "184,388",
+        "--wait",
+        "--wait",
+        "--wait",
+        "--tap",
+        "100,220",
+        // Half a second after the pick, before the bots have all answered and the round reveals.
+        "--quit-after",
+        "10400",
+      ],
+      labels: ["Higher price?", "Locked in: A"],
+    },
+    {
+      name: "party-reveal",
+      taps: "184,200",
+      extra: [
+        "--party",
+        "host",
+        "--wait",
+        "--wait",
+        "--tap",
+        "184,388",
+        "--wait",
+        "--wait",
+        "--wait",
+        "--tap",
+        "100,220",
+        // The round reveals once every bot has answered; stop inside its four seconds.
+        "--quit-after",
+        "13000",
+        "--expect-visible-prefix",
+        "Right!",
+      ],
+      labels: ["$0.3510"],
+    },
+    {
+      name: "party-final",
+      taps: "184,200",
+      extra: [
+        "--party",
+        "host",
+        "--gap",
+        "4000",
+        "--tap",
+        "184,388",
+        ...Array.from({ length: 30 }, () => ["--tap", "100,220"]).flat(),
+        "--expect-visible-prefix",
+        "Fren wins",
+      ],
+      labels: ["Play again", "Moon", "970"],
+    },
+    {
+      name: "party-hostleft",
+      taps: "184,298",
+      extra: [
+        "--party",
+        "hostleft",
+        "--gap",
+        "3000",
+        ...Array.from({ length: 10 }, () => ["--tap", "270,220"]).flat(),
+      ],
+      labels: ["Host left", "Kraken's room went quiet.", "Back to Party"],
     },
     {
       name: "wifi-crowded",

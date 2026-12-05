@@ -17,7 +17,7 @@ namespace pulse_companion {
 
 using Action = void (*)();
 
-void begin(Action openExplore, Action openWifi, Action openFidget = nullptr);
+void begin(Action openExplore, Action openWifi, Action openFidget = nullptr, Action openParty = nullptr);
 void open();
 bool active();
 

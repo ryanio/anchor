@@ -123,6 +123,17 @@ apps/esp32/sim/lvgl.sh $S --fidget --lead 3000 --drag 300,218,184,330,180 --wait
   --gap 6000 --expect-serial "wheel landed on" --shot /tmp/fling
 ```
 
+Party (the Party button on the home screen, [docs/party.md](../../../docs/party.md)) plays against
+computer players in the simulator. `--party host|join|hostleft|quick` picks the table and opens it:
+
+```bash
+# host a room, three bots join, start, and pick A
+apps/esp32/sim/lvgl.sh --party host --shot /tmp/party --taps "184,200 184,388 100,220"
+# join a bot's room whose host is switched off in round two
+apps/esp32/sim/lvgl.sh --party hostleft --gap 3000 --taps "184,298 270,220 270,220 270,220" \
+  --quit-after 30000 --expect-visible "Host left"
+```
+
 ## Add a screen
 
 `pulse_example.{h,cpp}` is a working template. It is compiled into the firmware and the simulator,
