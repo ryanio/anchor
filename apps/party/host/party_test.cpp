@@ -218,11 +218,11 @@ void testDeck()
 	CHECK(askableCount >= 3 * 7);
 	char text[24];
 	formatReading(CARDS[0], Metric::Volume, text, sizeof(text));
-	CHECK(strcmp(text, "$15.6M") == 0);
-	formatReading(CARDS[1], Metric::Change, text, sizeof(text));
-	CHECK(strcmp(text, "+5.72%") == 0);
+	CHECK(strcmp(text, "$811K") == 0);
+	formatReading(CARDS[17], Metric::Change, text, sizeof(text));
+	CHECK(strcmp(text, "+22.80%") == 0);
 	formatReading(CARDS[4], Metric::Price, text, sizeof(text));
-	CHECK(strcmp(text, "$0.6717") == 0);
+	CHECK(strcmp(text, "$0.7529") == 0);
 
 	CHECK(pointsFor(0, 10000) == 200);
 	CHECK(pointsFor(10000, 10000) == 100);

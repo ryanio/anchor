@@ -19,6 +19,12 @@ namespace party_radio {
 // sharing it costs airtime with that network, which docs/party.md says how to judge on site.
 constexpr uint8_t CHANNEL = 1;
 
+// Practice: when on, begin() seats this unit in a room of computer players (`party_bots.h`) instead
+// of opening the radio, so one person can play a whole party with no other unit and no network. Set
+// it before begin(); it holds until changed. A simulator is always in practice.
+void setPractice(bool on);
+bool practicing();
+
 // Pause the unit's internet, tune to CHANNEL and start listening. False if the radio refused.
 bool begin();
 

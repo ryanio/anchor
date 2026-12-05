@@ -166,9 +166,9 @@ const PROGRAMS: readonly HostProgram[] = [
     includes: [join(CARDPUTER, "src")],
   },
   {
-    name: "Cardputer Floor Guess judges the readings on its cards and only deals comparable pairs",
-    sources: [join(CARDPUTER, "host", "floor_rules.cpp")],
-    includes: [join(CARDPUTER, "src")],
+    name: "Floor Guess judges the readings on its cards and only deals comparable pairs",
+    sources: [join(ROOT, "apps", "games", "host", "floor_rules.cpp")],
+    includes: [],
   },
   {
     name: "Cardputer chain and address together identify a detail",
@@ -260,33 +260,12 @@ describe("flint generated files", { skip: !HAS_PYTHON && process.env.CI !== "tru
   });
 });
 
-// Every unit at a party must play the same cards, and those cards are the dated fixture's.
-describe("party deck", () => {
-  test("party_dataset.h holds the dated trending fixture's readings exactly", () => {
-    const header = readFileSync(join(PARTY, "party_dataset.h"), "utf8");
-    const date = /DATASET_DATE = "([0-9-]+)"/.exec(header)?.[1];
-    assert.ok(date, "party_dataset.h names no DATASET_DATE");
-    const fixture = JSON.parse(readFileSync(join(FIXTURES, `trending-${date}.json`), "utf8")) as {
-      tokens: {
-        symbol: string;
-        name: string;
-        chain: string;
-        usd_price: string;
-        price_change_24h: number;
-        volume_24h: number;
-      }[];
-    };
-    const cards = [
-      ...header.matchAll(/\{"([^"]+)", "([^"]+)", "([^"]+)",\s*([-0-9.e]+),\s*([-0-9.e]+),\s*([-0-9.e]+)\}/g),
-    ];
-    assert.ok(cards.length >= 4, "party_dataset.h has too few cards to play");
-    for (const [, symbol, name, chain, price, change, volume] of cards) {
-      const token = fixture.tokens.find((t) => t.symbol === symbol && t.chain === chain);
-      assert.ok(token, `${symbol} on ${chain} is not in the ${date} fixture`);
-      assert.equal(name, token.name);
-      assert.equal(Number(price), Number(token.usd_price));
-      assert.equal(Number(change), token.price_change_24h);
-      assert.equal(Number(volume), token.volume_24h);
-    }
+// Offline screens and every unit at a party read the same dated snapshot, generated from a fixture.
+describe("offline snapshot", () => {
+  test("opensea/core/snapshot.h matches the newest trending fixture", () => {
+    const result = spawnSync(process.execPath, [join(ROOT, "scripts", "snapshot.ts"), "--check"], {
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
   });
 });

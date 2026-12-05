@@ -2,7 +2,8 @@
 #include <string.h>
 
 #include "../../../platform/common/display_format.h"
-#include "floor_rules.h"
+#include "../../../opensea/core/snapshot.h"
+#include "../../games/floor_rules.h"
 #include "standalone.h"
 #include "store.h"
 #include "ui.h"
@@ -27,28 +28,12 @@ using floor_rules::Metric;
 
 // --------------------------------------------------------------- the saved deck
 //
-// opensea/fixtures/trending-2026-09-23.json, a captured `/tokens/trending` response
-// that opensea/core/fixtures_test.cpp also reads, copied here because the unit has no filesystem to
-// read it from. Raw values, formatted at deal time by the same functions the live rows go through,
-// so a saved card and a live card for the same reading print the same string.
-constexpr const char *SAVED_DATE = "2026-09-23";
-struct SavedRow {
-	const char *symbol;
-	const char *name;
-	double change;
-	double volume;
-};
-const SavedRow SAVED[] = {
-    {"STONK", "STONK", 0.06559121937421221, 15628537.840905221},
-    {"MONITOR", "The Situation", 5.722007946922675, 6959591.596164505},
-    {"KMNO", "Kamino", 0.08990086660886741, 4190821.785737},
-    {"GROK", "Grokification", 2.4985478501030207, 2982364.708097725},
-    {"PONS", "Pons", 0.08192286210079756, 17768314.99028992},
-    {"CATE", "Catecoin", 0.0339968366847262, 4984580.176868879},
-    {"USELESS", "USELESS COIN", 0.14412130921394237, 6372324.945088529},
-    {"PENGU", "Pudgy Penguins", 0.19622460252768936, 2892832.001457403},
-};
-constexpr size_t SAVED_COUNT = sizeof(SAVED) / sizeof(SAVED[0]);
+// opensea/core/snapshot.h, the dated trending snapshot both handhelds show offline. Raw values,
+// formatted at deal time by the same functions the live rows go through, so a saved card and a live
+// card for the same reading print the same string.
+constexpr const char *SAVED_DATE = anchor_snapshot::SNAPSHOT_DATE;
+const anchor_snapshot::Token *const SAVED = anchor_snapshot::TOKENS;
+constexpr size_t SAVED_COUNT = anchor_snapshot::COUNT;
 
 // ------------------------------------------------------------------ game state
 

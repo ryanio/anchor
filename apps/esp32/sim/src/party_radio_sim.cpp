@@ -29,6 +29,13 @@ void simScene(const char *name)
   scene = party::SimRoom::sceneNamed(name);
 }
 
+void setPractice(bool) {}
+
+bool practicing()
+{
+	return true;
+}
+
 bool begin()
 {
   delete room;

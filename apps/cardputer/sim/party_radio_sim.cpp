@@ -25,6 +25,13 @@ party::SimRoom *room = nullptr;
 uint32_t clock_ms = 0;
 }
 
+void setPractice(bool) {}
+
+bool practicing()
+{
+	return true;
+}
+
 bool begin()
 {
 	delete room;
