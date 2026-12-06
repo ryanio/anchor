@@ -948,6 +948,7 @@ covers each screen's text pairs. No colour changed.
 ### Removed
 
 - Portfolio, wallets, the example view and fidget are gone from the offsite build's navigation.
+
 The USB host links to the Cardputer and the ESP32 are gone. Both devices fetch and draw on their own,
 and the cable is for flashing them. That removes the ESP32's binary pixel protocol and the firmware
 that blitted it, the Cardputer's NDJSON surface link (its `hello`, the host-fed screen and the
