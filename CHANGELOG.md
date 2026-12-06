@@ -14,6 +14,13 @@ becomes `## [0.1.0] - YYYY-MM-DD` at the moment the tag is pushed, and not befor
 
 ### Added
 
+- Anchor OS: both handhelds share one palette (the `--os-*` tokens), the same four places in the
+  same order (Play, Market, Me, Settings, keys `1` to `4` on the Cardputer, a 2x2 tile grid on the
+  ESP32) and the same words ([docs/os.md](docs/os.md)).
+- Me: your name, face and scores across the offsite. Party points, games, wins and the Floor Guess
+  best streak and accuracy are kept on the unit between restarts (`apps/shell/player_stats.h`).
+- ESP32 touch targets are at least 96 pixels (about 7.5 mm) on every screen, up from 44.
+
 - Both handhelds work without internet. With no key, no Wi-Fi or a captive portal, trending and
   Explore show a dated snapshot of 20 OpenSea trending tokens (`opensea/core/snapshot.h`, generated
   by `scripts/snapshot.ts` from `opensea/fixtures/trending-2026-12-05.json`), always labelled as not
@@ -940,6 +947,7 @@ covers each screen's text pairs. No colour changed.
 
 ### Removed
 
+- Portfolio, wallets, the example view and fidget are gone from the offsite build's navigation.
 The USB host links to the Cardputer and the ESP32 are gone. Both devices fetch and draw on their own,
 and the cable is for flashing them. That removes the ESP32's binary pixel protocol and the firmware
 that blitted it, the Cardputer's NDJSON surface link (its `hello`, the host-fed screen and the
