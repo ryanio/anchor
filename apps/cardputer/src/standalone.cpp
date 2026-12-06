@@ -761,7 +761,7 @@ State state()
 	if (!net::haveCredentials()) {
 		// Named because it is the one state a person holding the unit can fix, and flint's own Setup
 		// view is in this build for exactly that (platformio.ini says why).
-		return {Status::NoCredentials, "no wi-fi yet: open Setup to join one"};
+		return {Status::NoCredentials, "no wi-fi yet: join one in Settings"};
 	}
 	if (!net::online()) {
 		// Said once a join has actually failed, which is almost always a network that is not in
@@ -769,7 +769,7 @@ State state()
 		// is where somebody holding it picks another. Short, because with rows on screen the strip
 		// leads with their age and leaves this 23 characters once that age reaches "stale, 59m ago".
 		return {Status::Joining,
-		        joinFailing ? "Wi-Fi not found: Setup" : "joining the saved network"};
+		        joinFailing ? "Wi-Fi not found: Settings" : "joining the saved network"};
 	}
 	if (listFetching) {
 		return {Status::Fetching, "asking OpenSea what is trending"};

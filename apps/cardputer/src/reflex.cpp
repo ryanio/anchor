@@ -2,14 +2,16 @@
 //
 // Wait for the screen to turn green, then press any key. It shows how fast you were.
 //
-// To make your own app, copy this file to src/yourgame.cpp, rename kReflex and its .name, and
-// add that name to FLINT_PROFILE_VIEWS in ../../platformio.ini. A view whose name is missing there
-// compiles but never appears in the menu. ../../README.md walks through it.
+// To make your own game, copy this file to src/yourgame.cpp, rename kReflex and its .name, and add
+// that name to GAMES in places.cpp. Play finds it there by name and lists it; a view nobody lists
+// compiles but never appears. ../../README.md walks through it.
 //
-// The whole contract is in flint/docs/APPS.md. Short version: flint owns the menu, the keyboard and
-// the status bar. A view is five optional hooks, and it never loops or waits on its own.
+// The whole contract is in flint/docs/APPS.md. Short version: flint owns the launcher, the keyboard
+// and the status bar. A view is a few optional hooks, and it never loops or waits on its own. Every
+// screen has the same three parts: ui::header, the content, and ui::hint at the bottom.
 #include <stdio.h>
 
+#include "os.h"
 #include "ui.h"
 #include "view.h"
 
@@ -32,6 +34,7 @@ void enter()
 // on screen should change, call view::repaint() and flint calls draw() for you.
 void tick()
 {
+	os::tickSound();
 	if (state == State::Waiting && millis() >= goAt) {
 		state = State::Go;
 		view::repaint();
@@ -39,19 +42,25 @@ void tick()
 }
 
 // draw: paint the body, top to bottom. The bottom 12 rows are flint's status bar. Colours are
-// flint's palette names (ui::FG, ui::DIM, ui::GOOD...), so the app follows whatever theme is up.
+// flint's palette names (ui::FG, ui::DIM, ui::GOOD...), which Anchor OS sets from theme/tokens.css.
 void draw()
 {
 	const bool go = state == State::Go;
-	const uint16_t ground = go ? ui::GOOD : ui::BG;  // the whole body turns green on "go"
-	ui::clearBody(ground);
+	const uint16_t ground = go ? ui::GOOD : ui::BG;  // the middle turns green on "go"
+	ui::clearBody();
+	char best_text[24] = "";
+	if (best != 0) {
+		snprintf(best_text, sizeof(best_text), "best %lu ms", (unsigned long)best);
+	}
+	ui::header("Reflex", best_text);
+	ui::gfx().fillRect(0, ui::TITLE_H, ui::W, ui::HINT_Y - ui::TITLE_H, ground);
 
 	char big[24];
 	char small[40] = "";
 	switch (state) {
 	case State::Ready:
-		snprintf(big, sizeof(big), "Reflex");
-		snprintf(small, sizeof(small), "[ok] starts, then wait for green");
+		snprintf(big, sizeof(big), "Ready?");
+		snprintf(small, sizeof(small), "press, then wait for green");
 		break;
 	case State::Waiting:
 		snprintf(big, sizeof(big), "wait...");
@@ -62,11 +71,15 @@ void draw()
 		break;
 	case State::Result:
 		snprintf(big, sizeof(big), "%lu ms", (unsigned long)result);
-		snprintf(small, sizeof(small), "best %lu ms   [ok] again", (unsigned long)best);
+		if (result == best) {
+			snprintf(small, sizeof(small), "your best yet");
+		} else {
+			snprintf(small, sizeof(small), "best %lu ms", (unsigned long)best);
+		}
 		break;
 	case State::Early:
 		snprintf(big, sizeof(big), "too soon!");
-		snprintf(small, sizeof(small), "[ok] tries again");
+		snprintf(small, sizeof(small), "wait for the green");
 		break;
 	}
 
@@ -78,22 +91,28 @@ void draw()
 	ui::clip(big, ui::W / 2, 30, ui::W - 8, go ? ui::BG : ui::FG, ground, textdatum_t::top_center);
 	g.setFont(&fonts::Font2);
 	// top_center, not middle_center: a line with a keycap in it honours only the top_ datums.
-	ui::clip(small, ui::W / 2, 78, ui::W - 8, ui::DIM, ground, textdatum_t::top_center);
+	ui::clip(small, ui::W / 2, 78, ui::W - 8, go ? ui::BG : ui::DIM, ground, textdatum_t::top_center);
+	// One action at the bottom, and the way out.
+	const char *action = state == State::Waiting || go ? "" : (state == State::Ready ? "[ok] starts" : "[ok] again");
+	ui::hint(action, "[esc] back");
 }
 
-// key: one key press. Backtick never arrives here: flint takes it to go back to the menu.
+// key: one key press. Backtick (escape) never arrives here: flint takes it, and Play closes the
+// game and shows its list again.
 bool key(const view::Key &k)
 {
 	(void)k;  // any key will do; k.enter, k.up, k.ch and friends say which one it was
 	const uint32_t now = millis();
 	if (state == State::Waiting) {
 		state = State::Early;
+		os::wrong();
 	} else if (state == State::Go) {
 		result = now - goAt;
 		if (best == 0 || result < best) {
 			best = result;
 		}
 		state = State::Result;
+		os::right();
 	} else {
 		// A random wait of 1 to 3 s. The moment somebody pressed the key is random enough.
 		goAt = now + 1000 + (now * 2654435761u >> 16) % 2000;
@@ -104,9 +123,9 @@ bool key(const view::Key &k)
 }
 
 const view::View kReflex = {
-    .name = "Reflex",   // the menu card, and the name FLINT_PROFILE_VIEWS must list
-    .source = "REFLEX", // what the status bar says the screen is showing
-    .order = 85,        // menu position: lower is further left. Anchor is 5, Setup is 90
+    .name = "Reflex",   // the row in Play, and the name GAMES in places.cpp lists
+    .source = "Anchor", // the status bar: every screen of the OS says Anchor
+    .order = 85,        // only orders the launcher, which shows the four places, not games
     .icon = icons::BOT, // an icon from flint's atlas, flint/src/icons.h
     .enter = enter,
     .draw = draw,

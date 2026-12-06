@@ -5,7 +5,7 @@
 
 #include "../../party/party_game.h"
 #include "../../party/party_radio.h"
-#include "store.h"
+#include "os.h"
 #include "ui.h"
 #include "view.h"
 
@@ -23,7 +23,10 @@
 // Practice ([P] in the menu) is the same game against computer players: `party_radio` swaps
 // ESP-NOW for `party_bots.h`'s in-memory room, this unit hosts, and three bots join. It needs no
 // other unit, no radio and no network, which is the point at a venue whose Wi-Fi will not let a
-// unit online. [del] leaves practice for the menu, and the real radio comes back.
+// unit online. Escape (or [del]) leaves practice for the menu, and the real radio comes back.
+//
+// You play under the name Me shows (os::avatar), and every finished game, practice included, goes
+// into your scores there (os::recordPartyGame). Play opens this view and hosts it (places.cpp).
 //
 // Every tick drains the radio, steps the room, sends what it produced, and repaints only when what
 // is on screen would change: the whole body when the room changes, just the clock line when only
@@ -44,8 +47,6 @@ uint32_t uid = 0;
 uint8_t avatar = 0;
 bool radioUp = false;
 
-constexpr const char *AVATAR_KEY = "party.avatar";
-
 // What was last drawn, so tick() knows whether to ask for a repaint and draw() knows how much.
 uint32_t drawnWhole = 0;
 uint32_t drawnClock = 0;
@@ -60,42 +61,9 @@ Player::Stage lastStage = Player::Stage::Browsing;
 uint32_t finalAt = 0;
 constexpr uint32_t CONFETTI_MS = 5000;
 
-// ------------------------------------------------------------------------------------ sound
-//
-// The speaker the way Floor Guess drives it: tone() replaces whatever is playing, so a short queue
-// waits in tick() for each note to end.
-struct Note {
-	float hz;
-	uint16_t ms;
-};
-Note tune[6];
-uint8_t tuneLen = 0;
-uint8_t tuneAt = 0;
-uint32_t tuneDue = 0;
-
-void play(std::initializer_list<Note> notes)
-{
-	tuneLen = 0;
-	for (const Note &n : notes) {
-		if (tuneLen < 6) {
-			tune[tuneLen++] = n;
-		}
-	}
-	tuneAt = 0;
-	tuneDue = millis();
-}
-
-void tickSound()
-{
-	if (tuneAt >= tuneLen || millis() < tuneDue) {
-		return;
-	}
-	const Note &n = tune[tuneAt++];
-	if (n.hz > 0) {
-		M5Cardputer.Speaker.tone(n.hz, n.ms);
-	}
-	tuneDue = millis() + n.ms + 20;
-}
+// Sound goes through os::play, which Settings can silence, and uses the shared chirps for a
+// confirm, a right answer, a wrong one and a win.
+using os::play;
 
 // ------------------------------------------------------------------------------------- room
 
@@ -111,13 +79,7 @@ RoomView room()
 
 uint16_t toneColour(uint8_t avatarIndex)
 {
-	switch (party::avatarTone(avatarIndex)) {
-		case 0: return ui::CORAL;
-		case 1: return ui::GOOD;
-		case 2: return ui::WARN;
-		case 3: return ui::FG;
-		default: return ui::BAD;
-	}
+	return os::avatarColour(avatarIndex);
 }
 
 const char *hostName(const RoomView &v)
@@ -277,12 +239,7 @@ constexpr int LINE2_Y = 110;
 
 void header(const char *left, const char *right)
 {
-	M5GFX &g = ui::gfx();
-	g.setFont(&fonts::Font2);
-	ui::clip(left, 4, 1, 160, ui::CORAL, ui::BG, textdatum_t::top_left);
-	g.setFont(&fonts::Font0);
-	ui::clip(right, ui::W - 4, 5, 96, ui::DIM, ui::BG, textdatum_t::top_right);
-	g.drawFastHLine(0, 17, ui::W, ui::RULE);
+	ui::header(left, right);
 }
 
 void avatarDot(int x, int y, uint8_t a, bool lit)
@@ -306,34 +263,37 @@ void drawMenu()
 	M5GFX &g = ui::gfx();
 	header("Party", party::DATASET_DATE);
 	g.setFont(&fonts::Font2);
-	ui::clip("You are", 4, 21, 60, ui::DIM, ui::BG, textdatum_t::top_left);
-	avatarDot(66, 28, avatar, true);
+	ui::clip("You are", 4, 20, 60, ui::DIM, ui::BG, textdatum_t::top_left);
+	avatarDot(66, 27, avatar, true);
 	g.setFont(&fonts::Font2);  // the dot draws its initial in a font of its own
-	ui::clip(party::avatarName(avatar), 76, 21, 90, ui::FG, ui::BG, textdatum_t::top_left);
+	ui::clip(party::avatarName(avatar), 76, 20, 90, ui::FG, ui::BG, textdatum_t::top_left);
 	g.setFont(&fonts::Font0);
-	ui::clip("[<] [>] rename", ui::W - 4, 25, 90, ui::DIM, ui::BG, textdatum_t::top_right);
+	ui::clip("change it in Me", ui::W - 4, 24, 96, ui::DIM, ui::BG, textdatum_t::top_right);
 
+	char action[32];
 	g.setFont(&fonts::Font2);
 	if (radioUp) {
-		ui::clip("[H] host a room", 4, 40, 120, ui::CORAL, ui::BG, textdatum_t::top_left);
+		snprintf(action, sizeof(action), "[H] %s", shell::words::HOST);
+		ui::clip(action, 4, 38, 130, ui::CORAL, ui::BG, textdatum_t::top_left);
 	} else {
-		ui::clip("radio off", 4, 40, 120, ui::BAD, ui::BG, textdatum_t::top_left);
+		ui::clip("radio off", 4, 38, 120, ui::BAD, ui::BG, textdatum_t::top_left);
 	}
 	// Practice needs no radio, so it is offered either way.
-	ui::clip("[P] practice", ui::W - 4, 40, 110, ui::CORAL, ui::BG, textdatum_t::top_right);
+	snprintf(action, sizeof(action), "[P] %s", shell::words::PRACTICE);
+	ui::clip(action, ui::W - 4, 38, 100, ui::CORAL, ui::BG, textdatum_t::top_right);
 	g.setFont(&fonts::Font0);
-	ui::clip("rooms nearby", 4, 61, 100, ui::DIM, ui::BG, textdatum_t::top_left);
-	ui::clip(party_radio::describe(), ui::W - 4, 61, 120, ui::DIM, ui::BG, textdatum_t::top_right);
-	g.drawFastHLine(4, 70, ui::W - 8, ui::RULE);
+	ui::clip("rooms nearby", 4, 58, 100, ui::DIM, ui::BG, textdatum_t::top_left);
+	ui::clip(party_radio::describe(), ui::W - 4, 58, 120, ui::DIM, ui::BG, textdatum_t::top_right);
+	g.drawFastHLine(4, 67, ui::W - 8, ui::RULE);
 
 	party::RoomInfo rooms[Player::MAX_ROOMS];
 	const uint8_t n = player.rooms(rooms, now());
 	if (n == 0) {
 		g.setFont(&fonts::Font2);
-		ui::clip("listening...", 4, 76, 200, ui::DIM, ui::BG, textdatum_t::top_left);
+		ui::clip("listening...", 4, 71, 200, ui::DIM, ui::BG, textdatum_t::top_left);
 	}
 	for (uint8_t i = 0; i < n && i < 3; i++) {
-		const int y = 74 + i * 15;
+		const int y = 70 + i * 13;
 		char left[32];
 		snprintf(left, sizeof(left), "[%u] %s's room", (unsigned)(i + 1), party::avatarName(rooms[i].hostAvatar));
 		char right[24];
@@ -348,13 +308,17 @@ void drawMenu()
 		g.setFont(&fonts::Font0);
 		ui::clip(right, ui::W - 4, y + 4, 76, ui::DIM, ui::BG, textdatum_t::top_right);
 	}
-	g.setFont(&fonts::Font0);
-	if (player.otherVersions() > 0 && n < 3) {
-		ui::clip("a room on another version is nearby", 4, 113, ui::W - 8, ui::WARN, ui::BG,
+	if (player.otherVersions() > 0) {
+		ui::hint(nullptr, "[esc] back");
+		g.setFont(&fonts::Font0);
+		ui::clip("a room on another version is nearby", 4, ui::HINT_Y + 1, 160, ui::WARN, ui::BG,
 		         textdatum_t::top_left);
-	} else if (n < 3) {
-		ui::clip("pick A or B, fastest right answer wins", 4, 113, ui::W - 8, ui::DIM, ui::BG,
-		         textdatum_t::top_left);
+	} else if (n > 0) {
+		char join[24];
+		snprintf(join, sizeof(join), "[1] %s", shell::words::JOIN);
+		ui::hint(join, "[esc] back");
+	} else {
+		ui::hint("fastest right answer wins", "[esc] back");
 	}
 }
 
@@ -394,14 +358,9 @@ void drawLobby(const RoomView &v)
 		snprintf(line, sizeof(line), "waiting for %s to start", hostName(v));
 		ui::clip(line, ui::W / 2, 93, ui::W - 8, ui::DIM, ui::BG, textdatum_t::top_center);
 	}
-	g.setFont(&fonts::Font0);
 	char deck[48];
-	if (practice) {
-		snprintf(deck, sizeof(deck), "deck %s   [del] quit", party::DATASET_DATE);
-	} else {
-		snprintf(deck, sizeof(deck), "deck: %s", party::DATASET_LABEL);
-	}
-	ui::clip(deck, ui::W / 2, 113, ui::W - 8, ui::DIM, ui::BG, textdatum_t::top_center);
+	snprintf(deck, sizeof(deck), "deck %s", party::DATASET_DATE);
+	ui::hint(deck, practice ? "[esc] quits" : "[esc] leaves");
 }
 
 void drawCountdown(const RoomView &v)
@@ -615,7 +574,9 @@ void drawFinal(const RoomView &v)
 	}
 	g.setFont(&fonts::Font2);
 	if (v.hosting) {
-		ui::clip("[ok] play again", ui::W / 2, 98, ui::W - 8, ui::CORAL, ui::BG, textdatum_t::top_center);
+		char again[24];
+		snprintf(again, sizeof(again), "[ok] %s", shell::words::PLAY_AGAIN);
+		ui::clip(again, ui::W / 2, 98, ui::W - 8, ui::CORAL, ui::BG, textdatum_t::top_center);
 	} else if (v.me >= 0) {
 		snprintf(line, sizeof(line), "you came %u of %u", (unsigned)party::rankOf(v, (uint8_t)v.me),
 		         (unsigned)v.seatCount);
@@ -644,7 +605,7 @@ void drawGone(const RoomView &v)
 		snprintf(score, sizeof(score), "you had %u points", (unsigned)v.seats[v.me].score);
 		bigCentre(score, 76, ui::DIM, &fonts::Font2);
 	}
-	bigCentre("[ok] back to Party", 98, ui::CORAL, &fonts::Font2);
+	ui::hint("[ok] back to Party", "[esc] back");
 }
 
 void drawJoining()
@@ -730,9 +691,9 @@ void sounds(const RoomView &v)
 		if (v.phase == Phase::Question) {
 			play({{1318.5f, 110}});
 		} else if (v.phase == Phase::Reveal && me != nullptr && me->correct) {
-			play({{1046.5f, 70}, {1568.0f, 120}});
+			os::right();
 		} else if (v.phase == Phase::Reveal && v.myChoice != party::NO_CHOICE) {
-			play({{233.1f, 90}, {174.6f, 200}});
+			os::wrong();
 		} else if (v.phase == Phase::Final) {
 			finalAt = now();
 			uint8_t top[party::MAX_SEATS];
@@ -742,9 +703,13 @@ void sounds(const RoomView &v)
 				iWon = iWon || v.seats[top[i]].me;
 			}
 			if (iWon) {
-				play({{1046.5f, 110}, {1318.5f, 110}, {1568.0f, 110}, {2093.0f, 320}});
+				os::win();
 			} else {
 				play({{784.0f, 100}, {1046.5f, 220}});
+			}
+			// A finished game, practice too, goes into your scores in Me. Once, on the way in.
+			if (me != nullptr) {
+				os::recordPartyGame(me->score, iWon);
 			}
 		}
 	}
@@ -754,19 +719,17 @@ void sounds(const RoomView &v)
 
 void enter()
 {
-	M5Cardputer.Speaker.begin();
-	M5Cardputer.Speaker.setVolume(80);
 	party_radio::setPractice(false);
 	radioUp = party_radio::begin();
 	uid = radioUp ? party_radio::selfId() : 0;
-	avatar = (uint8_t)(store::getInt(AVATAR_KEY, party::defaultAvatar(uid)) % party::AVATAR_COUNT);
+	avatar = os::avatar();
 	player.begin(uid, avatar, party::Device::Cardputer, now());
 	mode = Mode::Menu;
 	whole = true;
 	drawnWhole = drawnClock = 0;
 	lastPhase = Phase::Lobby;
 	lastStage = Player::Stage::Browsing;
-	tuneLen = tuneAt = 0;
+	os::stopSound();
 }
 
 void leave()
@@ -783,7 +746,7 @@ void leave()
 	party_radio::end();
 	party_radio::setPractice(false);
 	radioUp = false;
-	M5Cardputer.Speaker.stop();
+	os::stopSound();
 }
 
 void tick()
@@ -794,7 +757,7 @@ void tick()
 	}
 	const RoomView v = room();
 	sounds(v);
-	tickSound();
+	os::tickSound();
 	const uint32_t w = wholeKey(v);
 	const uint32_t c = clockKey(v);
 	if (w != drawnWhole) {
@@ -819,14 +782,6 @@ bool key(const view::Key &k)
 		}
 		if (ch == 'p' && !k.fn) {
 			startPractice();
-			return true;
-		}
-		if (k.left || k.right) {
-			avatar = (uint8_t)((avatar + (k.right ? 1 : party::AVATAR_COUNT - 1)) % party::AVATAR_COUNT);
-			player.setAvatar(avatar);
-			store::setInt(AVATAR_KEY, avatar);
-			whole = true;
-			view::repaint();
 			return true;
 		}
 		if (ch >= '1' && ch <= '3') {
@@ -863,7 +818,7 @@ bool key(const view::Key &k)
 			const uint8_t choice = a ? 0 : 1;
 			const bool took = mode == Mode::Hosting ? host.answer(choice, now()) : player.answer(choice, now());
 			if (took) {
-				play({{988.0f, 40}});
+				os::tap();
 			}
 			return true;
 		}
@@ -875,10 +830,26 @@ bool key(const view::Key &k)
 	return false;
 }
 
+// Escape in a room leaves the room for Party's menu (practice goes back to the real radio); from
+// the menu it leaves Party for Play's list.
+bool back()
+{
+	if (mode == Mode::Menu) {
+		return false;
+	}
+	if (party_radio::practicing()) {
+		leavePractice();
+	} else {
+		backToMenu();
+	}
+	view::repaint();
+	return true;
+}
+
 const view::View kParty = {
     .name = "Party",
-    .source = "PARTY",
-    // Right after Floor Guess: the same cards, for everyone at the table at once.
+    .source = shell::words::OS_NAME,
+    // Not in the launcher: Play lists it first (places.cpp) and hosts it.
     .order = 7,
     // Radio waves: the one app here that talks to the other units rather than to the internet.
     .icon = icons::WAVES,
@@ -887,6 +858,7 @@ const view::View kParty = {
     .draw = draw,
     .tick = tick,
     .key = key,
+    .back = back,
 };
 
 }  // namespace
