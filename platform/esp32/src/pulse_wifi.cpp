@@ -454,6 +454,7 @@ void collectScan(int16_t found)
 
 void onNetworkPicked(lv_event_t *event);
 void onForgetPicked(lv_event_t *event);
+void onHiddenPicked(lv_event_t *event);
 
 /* How far the signal line is indented: the Wi-Fi glyph plus the gap after it, measured below. */
 constexpr int32_t NETWORK_META_INDENT = 40;
@@ -537,13 +538,21 @@ void rebuildList()
 		lv_obj_set_user_data(row, (void *)(intptr_t)i);
 		lv_obj_add_event_cb(row, onNetworkPicked, LV_EVENT_CLICKED, nullptr);
 	}
+	/* A network that does not broadcast its name is typed in from the end of the list. */
+	lv_obj_t *hidden = lv_list_add_button(pick.list, LV_SYMBOL_EDIT, "Hidden network...");
+	styleChooserRow(hidden);
+	lv_obj_t *hidden_label = lv_obj_get_child(hidden, -1);
+	if (hidden_label != nullptr && lv_obj_check_type(hidden_label, &lv_label_class)) {
+		lv_label_set_long_mode(hidden_label, LV_LABEL_LONG_DOT);
+		lv_obj_set_flex_grow(hidden_label, 1);
+	}
+	lv_obj_add_event_cb(hidden, onHiddenPicked, LV_EVENT_CLICKED, nullptr);
 	if (profile_count > 0) {
 		lv_obj_t *forget = lv_list_add_button(pick.list, nullptr, "Forget saved networks...");
 		/* A secondary action keeps the chooser's 20 px face, which fits its sentence, and takes the
 		 * network rows' height so it is as easy to hit. At 24 px the sentence overran the row and the
 		 * list button's default circular scroll slid it sideways. */
 		styleChooserRow(forget);
-		lv_obj_set_style_pad_ver(forget, space::lg, LV_PART_MAIN);
 		lv_obj_t *forget_label = lv_obj_get_child(forget, -1);
 		if (forget_label != nullptr && lv_obj_check_type(forget_label, &lv_label_class)) {
 			lv_label_set_long_mode(forget_label, LV_LABEL_LONG_DOT);
@@ -692,9 +701,6 @@ void startScan()
 
 void startTyping(const char *ssid, bool for_ssid, bool open)
 {
-	/* Remember the archetype's width rather than copying its reveal-button arithmetic here. */
-	static int32_t password_field_width = 0;
-	if (password_field_width == 0) password_field_width = lv_obj_get_width(typing.field);
 	typing_ssid = for_ssid;
 	pending_open = open;
 	snprintf(pending_ssid, sizeof(pending_ssid), "%s", ssid == nullptr ? "" : ssid);
@@ -707,24 +713,18 @@ void startTyping(const char *ssid, bool for_ssid, bool open)
 	lv_textarea_set_text(typing.field, "");
 	lv_textarea_set_password_mode(typing.field, !for_ssid);
 	lv_textarea_set_max_length(typing.field, for_ssid ? (uint32_t)SSID_MAX : (uint32_t)WIFI_PASS_MAX);
-	lv_label_set_text(typing.reveal_label, LV_SYMBOL_EYE_OPEN);
 	pulse_keypad::reset(typing.keyboard, for_ssid ? "Next" : "Join");
 	lv_textarea_set_placeholder_text(typing.field, for_ssid ? "Network name" : "passphrase");
-	lv_obj_set_width(typing.field, for_ssid ? SAFE_W : password_field_width);
-	if (for_ssid) {
-		lv_obj_add_flag(typing.reveal, LV_OBJ_FLAG_HIDDEN);
-	} else {
-		lv_obj_remove_flag(typing.reveal, LV_OBJ_FLAG_HIDDEN);
-	}
-
 	lv_obj_set_style_text_color(typing.subtitle, hex(colour::ink_dim), LV_PART_MAIN);
 	if (for_ssid) {
-		lv_label_set_text(typing.title, "Hidden network");
-		lv_label_set_text(typing.subtitle, "Type the name, then Next");
+		lv_label_set_text(typing.subtitle, "Hidden network: type its name");
 	} else {
-		lv_label_set_text(typing.title, pending_ssid);
-		lv_label_set_text(typing.subtitle, open ? "Open network, no passphrase"
-		                                          : "Passphrase, at least 8");
+		/* The network's name leads, so the person typing can see which one the passphrase is for; a
+		 * long name is cut with dots before the hint is. */
+		char line[96];
+		snprintf(line, sizeof(line), "%s: %s", pending_ssid,
+		         open ? "open, no passphrase" : "passphrase, 8 or more");
+		lv_label_set_text(typing.subtitle, line);
 	}
 	state = for_ssid ? State::TypingSsid : State::TypingPass;
 	showPage(typing.page);
@@ -808,9 +808,10 @@ void onRescan(lv_event_t *event)
 	startScan();
 }
 
-void onHidden(lv_event_t *event)
+void onHiddenPicked(lv_event_t *event)
 {
 	(void)event;
+	if (!listTapAllowed()) return;
 	startTyping("", true, false);
 }
 
@@ -818,22 +819,6 @@ void onCloseTapped(lv_event_t *event)
 {
 	(void)event;
 	close();
-}
-
-void onReveal(lv_event_t *event)
-{
-	(void)event;
-	/*
-	 * Show what was typed.
-	 *
-	 * A 36 px key on a 322 ppi panel under a fingertip that covers it is a typo waiting to happen,
-	 * and a passphrase you cannot check is a passphrase you retype from the beginning. LVGL already
-	 * unmasks the last character for `LV_TEXTAREA_DEF_PWD_SHOW_TIME` (1.5 s) as it is typed; this is
-	 * for the other question, which is whether the whole thing is right before committing it.
-	 */
-	const bool hidden = lv_textarea_get_password_mode(typing.field);
-	lv_textarea_set_password_mode(typing.field, !hidden);
-	lv_label_set_text(typing.reveal_label, hidden ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN);
 }
 
 /* The keypad's submit key. `pulse_keypad` raises `LV_EVENT_READY` from it and from nothing else, so
@@ -945,6 +930,27 @@ void onHold(lv_event_t *event)
 
 /* ----------------------------------------------------------------------------------- build ---- */
 
+void onSwipeBack(lv_event_t *event)
+{
+	switch (state) {
+		case State::Scanning:
+		case State::Picking:
+			close();
+			break;
+		case State::TypingSsid:
+		case State::TypingPass:
+			pulse_keypad::cancel(typing.keyboard);
+			break;
+		case State::Joined:
+		case State::Failed:
+		case State::ConfirmForget:
+			onDismiss(event);
+			break;
+		default:
+			break;
+	}
+}
+
 void build()
 {
 	if (built) return;
@@ -961,15 +967,12 @@ void build()
 	paintGround(screen);
 
 	/* ---- the chooser ---- */
-	pick = buildChooser(screen, "Wi-Fi", "Rescan", "Hidden", "Close");
-	lv_obj_add_event_cb(pick.action[0], onRescan, LV_EVENT_CLICKED, nullptr);
-	lv_obj_add_event_cb(pick.action[1], onHidden, LV_EVENT_CLICKED, nullptr);
-	lv_obj_add_event_cb(pick.action[2], onCloseTapped, LV_EVENT_CLICKED, nullptr);
+	pick = buildChooser(screen, "Back", "Wi-Fi", onCloseTapped, "Rescan");
+	lv_obj_add_event_cb(pick.header.action, onRescan, LV_EVENT_CLICKED, nullptr);
 
 	/* ---- the input ---- */
-	typing = buildInput(screen, "passphrase");
+	typing = buildInput(screen, "Back", "passphrase");
 	lv_textarea_set_password_mode(typing.field, true);
-	lv_obj_add_event_cb(typing.reveal, onReveal, LV_EVENT_CLICKED, nullptr);
 	lv_obj_add_event_cb(typing.keyboard, onKeyboardReady, LV_EVENT_READY, nullptr);
 	lv_obj_add_event_cb(typing.keyboard, onKeyboardCancel, LV_EVENT_CANCEL, nullptr);
 	lv_obj_add_event_cb(typing.cancel, onCancelTapped, LV_EVENT_CLICKED, nullptr);
@@ -982,6 +985,9 @@ void build()
 	result_dismiss = makeButton(result.actions, 0, 0, STATUS_ACTION_PAIR_W, STATUS_ACTION_H, "Back",
 	                            type::subhead(), &result_dismiss_label);
 	lv_obj_add_event_cb(result_dismiss, onDismiss, LV_EVENT_CLICKED, nullptr);
+
+	/* Back by swiping from the left edge does what the Back on the page showing does. */
+	attachBackSwipe(screen, onSwipeBack);
 
 	showPage(pick.page);
 }

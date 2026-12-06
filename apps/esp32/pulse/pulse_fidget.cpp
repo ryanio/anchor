@@ -25,7 +25,7 @@ using pulse_charm::Spinner;
 constexpr int32_t CANVAS_W = 256;
 constexpr int32_t CANVAS_H = 272;
 constexpr int32_t CANVAS_X = (PANEL_W - CANVAS_W) / 2; /* 56: even, as every column start should be */
-constexpr int32_t CANVAS_Y = 72;
+constexpr int32_t CANVAS_Y = CONTENT_Y; /* 104: a gap's width under Back */
 constexpr int32_t CX = CANVAS_W / 2;
 constexpr int32_t CY = 146;
 constexpr int32_t RADIUS = 118;
@@ -34,8 +34,8 @@ constexpr int32_t HUB = 30;
 /* A finger nearer the centre than this gives no usable angle, so it does not turn the wheel. */
 constexpr int32_t DEAD_CENTRE = 26;
 
-constexpr int32_t HEAD_Y = CANVAS_Y + CANVAS_H + space::sm; /* 352 */
-constexpr int32_t SUB_Y = HEAD_Y + 34;                     /* 386 */
+constexpr int32_t HEAD_Y = CANVAS_Y + CANVAS_H + 2; /* 378 */
+constexpr int32_t SUB_Y = HEAD_Y + 28;             /* 406 */
 
 constexpr uint32_t FRAME_MS = 16;
 constexpr uint32_t TICK_GAP_MS = 45; /* the click is rate-limited, or a fast spin is a buzz */
@@ -360,11 +360,7 @@ void populate()
 	for (size_t i = 0; i < itemCount; i++) items[i] = incoming[i];
 	if (spinner.segments() != sliceCount()) spinner = Spinner(sliceCount());
 
-	lv_obj_t *back = makeButton(stage, INSET, 24, 84, 44, "Back", type::label());
-	lv_obj_add_event_cb(back, onBack, LV_EVENT_CLICKED, nullptr);
-	lv_obj_t *title = makeLabel(stage, type::title(), colour::ink, INSET + 84 + space::md, 30,
-	                            SAFE_W - 84 - space::md, LV_TEXT_ALIGN_RIGHT);
-	lv_label_set_text(title, "Spin");
+	buildHeader(stage, "Back", "Spin", onBack);
 
 	void *pixels = heap_caps_malloc((size_t)CANVAS_W * CANVAS_H * 2u, MALLOC_CAP_SPIRAM);
 	if (pixels != nullptr) {
@@ -382,8 +378,8 @@ void populate()
 		lv_obj_add_event_cb(wheel, onWheel, LV_EVENT_PRESS_LOST, nullptr);
 	}
 
-	head = makeLabel(stage, type::title(), colour::ink, INSET, HEAD_Y, SAFE_W, LV_TEXT_ALIGN_CENTER);
-	sub = makeLabel(stage, type::body(), colour::ink_dim, INSET, SUB_Y, SAFE_W, LV_TEXT_ALIGN_CENTER);
+	head = makeLabel(stage, type::heading(), colour::ink, INSET, HEAD_Y, SAFE_W, LV_TEXT_ALIGN_CENTER);
+	sub = makeLabel(stage, type::caption(), colour::ink_dim, INSET, SUB_Y, SAFE_W, LV_TEXT_ALIGN_CENTER);
 	lv_label_set_long_mode(head, LV_LABEL_LONG_DOT);
 	lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
 	lv_label_set_text(head, wheel != nullptr ? "Flick the wheel" : "No room for the wheel");
@@ -422,6 +418,7 @@ void begin()
 	lv_obj_add_event_cb(screen, onScreen, LV_EVENT_SCREEN_LOAD_START, nullptr);
 	lv_obj_add_event_cb(screen, onScreen, LV_EVENT_SCREEN_UNLOADED, nullptr);
 	stage = makePage(screen);
+	attachBackSwipe(screen, onBack);
 }
 
 void open()

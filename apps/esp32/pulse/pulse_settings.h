@@ -4,7 +4,9 @@
 #include "pulse_face.h"
 
 /*
- * Settings, and the one setting that is a matter of taste: which face the companion wears.
+ * Settings: Wi-Fi, Sound, Brightness and About (battery, build, power off) as four tiles. Also the
+ * face picker, opened from Me, for the one setting that is a matter of taste: which face the
+ * companion wears. Sound and Brightness are three levels each, kept in NVS and applied in `begin()`.
  *
  * The choice is kept in NVS by name ("halo", "visor"...), so reordering `pulse_face::Style` never
  * changes somebody's face. A unit that has never been asked wears Halo, and `faceChosen()` stays

@@ -47,6 +47,11 @@ bool screenOff();
 /* Once per `loop()` pass. Cheap: an IMU read every 40 ms and integer comparisons otherwise. */
 void tick(uint32_t now, const pulse_power::Battery &battery);
 
+/* How bright the panel is while in use, 0-100; dimming and sleep work from it as before. Settings'
+ * Brightness tile sets it. */
+void setBrightness(uint8_t percent);
+uint8_t brightness();
+
 /* For the boot banner. */
 const char *describe();
 

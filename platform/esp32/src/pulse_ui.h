@@ -142,8 +142,9 @@ void build(const Screen &screen);
  * makes. */
 void update(const Screen &screen);
 
-// Opens the token browser from a visible header action on either resting screen.
-void onExplore(void (*action)());
+/* Ask whether to switch the unit off, the confirmation the battery hold opens. Settings' About
+ * screen has a Power off button that calls this. */
+void askPowerOff();
 
 /*
  * Just the footer line, which is the one field that changes every second whether anything else does

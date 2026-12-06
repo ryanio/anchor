@@ -11,7 +11,7 @@
 /*
  * What the unit shows with no live list: the dated trending snapshot in `opensea/core/snapshot.h`.
  *
- * With no key, no Wi-Fi, a captive portal, or before the first fetch lands, Explore, the ambient
+ * With no key, no Wi-Fi, a captive portal, or before the first fetch lands, Trending, the ambient
  * rotation and the Spin wheel show these rows instead of a warning card. Every screen that does says
  * "snapshot Dec 5" beside them, so nobody reads a recorded number as a live one, and the first live
  * list replaces them.
