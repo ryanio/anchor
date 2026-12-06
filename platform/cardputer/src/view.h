@@ -60,6 +60,8 @@ struct View {
 	const char *name;    // menu label: Gas
 	const char *source;  // status bar source: GWEI, GLYPHBOTS, CORAL, VOXELS
 	int order;
+	// One line under the name on a launcher tile: what you do there. Optional.
+	const char *hint = nullptr;
 	uint8_t icon = icons::COUNT;  // drawn on the menu card, COUNT for none
 
 	// An app that is not in this tree has no id in the generated atlas, so it
@@ -80,11 +82,25 @@ struct View {
 	// Return true when the view consumed the key. The loop has no fallback
 	// today, so the value is only there for a view that wraps another one.
 	bool (*key)(const Key &) = nullptr;
+	// Escape or G0 while this view is open. Return true when the view backed out of something of
+	// its own (a detail, a sub-screen) and should stay open; false, or no hook, goes to the menu.
+	// The way out still always works: a view at its own top level returns false.
+	bool (*back)() = nullptr;
 };
 
 void add(const View *v);
 int count();
 const View *at(int index);
+
+// Any view compiled into this build by its name, whether or not the profile puts it in the menu.
+// An app pack that groups views under its own menu screens opens them through this and hosts their
+// hooks itself. Null when no view has that name.
+const View *find(const char *name);
+
+// The name the menu and the status bar show for the system itself. flint by default; an app pack
+// names its own OS from appBegin.
+void setHome(const char *name);
+const char *home();
 
 struct Registrar {
 	explicit Registrar(const View *v)

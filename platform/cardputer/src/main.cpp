@@ -75,7 +75,9 @@ void bootCard()
 {
 	char text[40];
 	ui::clearBody();
-	ui::title("flint " FW_VERSION);
+	// The system's own name, which an app pack sets from appBegin. The build number is on the serial
+	// line above and on the app's about screen, not here.
+	ui::header(view::home(), "starting");
 
 	snprintf(text, sizeof(text), "heap  %u KB free", (unsigned)(ESP.getFreeHeap() / 1024));
 	ui::line(0, text);
@@ -86,11 +88,11 @@ void bootCard()
 	snprintf(text, sizeof(text), "imu   %s", motion::available() ? "yes" : "none");
 	ui::line(3, text, motion::available() ? ui::GOOD : ui::DIM);
 	if (profile::network()) {
-		ui::line(4, net::haveCredentials() ? "joining wifi" : "wifi: open Setup", ui::DIM);
+		ui::line(4, net::haveCredentials() ? "joining wifi" : "no wifi saved yet", ui::DIM);
 	} else {
 		ui::line(4, "profile: no radio", ui::DIM);
 	}
-	ui::statusBar("flint " FW_VERSION);
+	ui::statusBar(view::home());
 }
 
 #if FLINT_BOOT_PROBE

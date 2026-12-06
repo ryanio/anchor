@@ -373,6 +373,43 @@ void title(const char *text, uint16_t color)
 	contentTop_ = TITLE_H;
 }
 
+void header(const char *text, const char *right, uint16_t rightColor)
+{
+	M5GFX &g = gfx();
+	g.fillRect(0, 0, W, TITLE_H, BG);
+	int titleRoom = W - 8;
+	if (right != nullptr && right[0] != '\0') {
+		g.setFont(&fonts::Font0);
+		const int width = hasKeycaps(right) ? keycapTextWidth(g, right) : (int)g.textWidth(right);
+		const int room = width < W / 2 ? width : W / 2;
+		drawClipped(right, W - 4, 5, room, rightColor, BG, textdatum_t::top_right);
+		titleRoom -= room + 8;
+	}
+	g.setFont(&fonts::Font2);
+	drawClipped(text, 4, 1, titleRoom, CORAL, BG, textdatum_t::top_left);
+	g.drawFastHLine(0, TITLE_H - 1, W, RULE);
+	contentTop_ = TITLE_H;
+}
+
+void hint(const char *left, const char *right)
+{
+	M5GFX &g = gfx();
+	g.fillRect(0, HINT_Y, W, HINT_H, BG);
+	g.setFont(&fonts::Font0);
+	int rightWidth = 0;
+	if (right != nullptr && right[0] != '\0') {
+		rightWidth = hasKeycaps(right) ? keycapTextWidth(g, right) : (int)g.textWidth(right);
+		drawClipped(right, W - 4, HINT_Y + 1, W - 8, DIM, BG, textdatum_t::top_right);
+	}
+	if (left != nullptr && left[0] != '\0') {
+		drawClipped(left, 4, HINT_Y + 1, W - 8 - rightWidth - (rightWidth > 0 ? 8 : 0), DIM, BG,
+		            textdatum_t::top_left);
+	}
+	if (contentBottom_ > HINT_Y) {
+		contentBottom_ = HINT_Y;
+	}
+}
+
 void line(int row, const char *text, uint16_t color, int x)
 {
 	if (row < 0) {
