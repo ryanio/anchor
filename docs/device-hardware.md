@@ -8,8 +8,8 @@ depend on lives in [devices-esp32.md](devices-esp32.md) and [devices-cardputer.m
 
 | Slots | Count | Product | Status |
 |---|---:|---|---|
-| CP-01 to CP-03 | 3 | [M5Stack Cardputer-Adv, K132-ADV](https://shop.m5stack.com/products/m5stack-cardputer-adv-version-esp32-s3) | One unit identified and flashed. Two not yet seen by this repo. |
-| ESP-01 to ESP-03 | 3 (2 confirmed) | [Waveshare ESP32-S3-Touch-AMOLED-1.8](https://www.waveshare.com/esp32-s3-touch-amoled-1.8.htm) | Two units identified and flashed. Ryan thinks a third exists. |
+| CP-01 to CP-03 | 3 | [M5Stack Cardputer-Adv, K132-ADV](https://shop.m5stack.com/products/m5stack-cardputer-adv-version-esp32-s3) | Three units identified and flashed. |
+| ESP-01 to ESP-03 | 3 | [Waveshare ESP32-S3-Touch-AMOLED-1.8](https://www.waveshare.com/esp32-s3-touch-amoled-1.8.htm) | Three units identified and flashed. |
 
 The slot names are proposals. No unit is physically labelled yet.
 
@@ -22,8 +22,11 @@ flash` checks the MAC before writing (`--expect-mac`).
 | MAC suffix | Board | Flash, PSRAM | Last flashed | Notes |
 |---|---|---|---|---|
 | `76:2e:80` | Cardputer ADV | 8 MB, none | 2026-12-04, `main` e8b1620, app only | Saved Wi-Fi kept. Boots to the 7-entry menu and rejoins its network. |
+| `77:21:00` | Cardputer ADV | 8 MB, none | 2026-12-05, `main` c579601, full image | First seen this day; the full flash replaced whatever it shipped with. Boot found the IMU, 287 KB heap free (largest block 263 KB). No Wi-Fi saved, so it starts offline. |
+| `e0:ea:24` | Cardputer ADV | 8 MB, none | 2026-12-05, `main` c579601, full image | First seen this day; the full flash replaced whatever it shipped with. Boot found the IMU, 287 KB heap free (largest block 263 KB). No Wi-Fi saved, so it starts offline. |
 | `3a:d3:f0` | Waveshare AMOLED V2 | 16 MB, 8 MB | 2026-09-25, `cc93461`, app only | Runs an older build. Has no Wi-Fi saved. |
 | `3b:7c:c4` | Waveshare AMOLED | 16 MB, 8 MB | 2026-12-04, `main` e8b1620, full image | Previously ran other firmware, probably Waveshare's demo. The full flash erased it, so no Wi-Fi is saved. Boot found the panel, the QMI8658 at `0x6B` and the ES8311 at `0x18`; LVGL pool 12% used of 257,468 bytes. Reading its flash back over serial failed twice; writing and verifying worked. |
+| `8d:4d:5c` | Waveshare AMOLED | 16 MB, 8 MB | 2026-12-05, `main` c579601, full image | First seen this day; the full flash replaced whatever it shipped with. Boot found the CO5300 panel, the QMI8658 at `0x6B` and the ES8311 at `0x18`; LVGL pool 12% used of 257,376 bytes, 191,580 bytes internal heap free. No Wi-Fi saved, so it starts offline. Revision label not checked. |
 
 The December builds have no API key, so views that need one show "no key". The September builds
 carried a private read-only demo key injected through a temporary header; no keyed image or
