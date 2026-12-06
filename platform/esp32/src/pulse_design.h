@@ -238,9 +238,9 @@ void paintGround(lv_obj_t *screen);
  *
  * Each is a builder that returns the objects it made, rather than a widget that owns behaviour. That
  * split is the same seam `pulse_ui.h` already argues for about touch: the thing that draws should
- * not also be the place product decisions accumulate. So `buildChooser` gives you three buttons and
- * has no opinion about what they do; `pulse_wifi.cpp` decides that they rescan, type a hidden name,
- * and close.
+ * not also be the place product decisions accumulate. So `buildChooser` gives you a header with Back
+ * and at most one action beside the title, and has no opinion about what they do; `pulse_wifi.cpp`
+ * decides that the action rescans.
  */
 
 /*
@@ -347,8 +347,9 @@ struct StatusCopy {
 };
 
 /* How tall a button in that row is, and how wide two of them are side by side. Exported because the
- * caller makes the buttons — the archetype has no opinion about how many there are. */
-constexpr int32_t STATUS_ACTION_H = 56;
+ * caller makes the buttons: the archetype has no opinion about how many there are. A finger-sized
+ * target, like every other target on the glass (`TOUCH_MIN` below). */
+constexpr int32_t STATUS_ACTION_H = 96;
 constexpr int32_t STATUS_ACTION_PAIR_W = (SAFE_W - space::md) / 2; /* 158 */
 
 /* `with_actions` reserves a row for buttons the caller adds to `StatusView::actions`, which is a flex
@@ -356,24 +357,144 @@ constexpr int32_t STATUS_ACTION_PAIR_W = (SAFE_W - space::md) / 2; /* 158 */
 StatusView buildStatus(lv_obj_t *parent, bool with_actions = false);
 void applyStatus(const StatusView &view, const StatusCopy &copy);
 
+/* ------------------------------------------------------------------------------- the touch grid - */
+
 /*
- * **Chooser** — a heading, a line of context, a scrolling list, and up to three actions.
+ * Every touch target is big enough for a finger, and every screen has the same three parts.
+ *
+ * The panel is 368x448 on a 1.8 inch diagonal, about 320 px per inch, so the 44 px buttons this
+ * firmware used to draw were 3.5 mm tall: well under the 7 to 9 mm a fingertip covers. Ryan's report
+ * was "the buttons are small and hard to use". 96 px is 7.6 mm. docs/os.md has the rules; these are
+ * the numbers, and the simulator fails any scenario that draws a target smaller than them
+ * (`--allow-small-targets` is the escape hatch, used by no scenario).
+ *
+ *   - A target is at least `TOUCH_MIN` in both directions; Back is at least `BACK_W` x `BACK_H`.
+ *   - At most `TOUCH_MAX_TARGETS` targets besides Back on a screen, `TOUCH_GAP` apart.
+ *   - A screen is a header (Back at the top left, the title beside it), the content, and at most one
+ *     primary action, full width at the bottom, accent with ground-coloured text.
+ *
+ * The one exception is the keypad, where a passphrase needs more keys than four; its keys are as big
+ * as the panel allows (104x69) and it says so where it is built.
+ */
+constexpr int32_t TOUCH_MIN = 96;
+constexpr int32_t TOUCH_GAP = space::md; /* 12 */
+constexpr int32_t TOUCH_MAX_TARGETS = 4;
+
+constexpr int32_t BACK_W = TOUCH_MIN;
+constexpr int32_t BACK_H = 72;
+constexpr int32_t HEADER_Y = INSET;
+constexpr int32_t HEADER_H = BACK_H;
+/* Where a header's title starts and how wide it may run, beside Back. */
+constexpr int32_t HEADER_TITLE_X = INSET + BACK_W + TOUCH_GAP;       /* 128 */
+constexpr int32_t HEADER_TITLE_W = PANEL_W - INSET - HEADER_TITLE_X; /* 220 */
+
+/* The content area under a header, and the primary action's row at the bottom of it. */
+constexpr int32_t CONTENT_Y = HEADER_Y + HEADER_H + TOUCH_GAP; /* 104 */
+constexpr int32_t CONTENT_BOTTOM = PANEL_H - INSET;            /* 428 */
+constexpr int32_t CONTENT_H = CONTENT_BOTTOM - CONTENT_Y;      /* 324 */
+constexpr int32_t PRIMARY_H = TOUCH_MIN;
+constexpr int32_t PRIMARY_Y = CONTENT_BOTTOM - PRIMARY_H; /* 332 */
+
+/* Two targets side by side, and a 2x2 grid of tiles filling the whole content area. */
+constexpr int32_t HALF_W = (SAFE_W - TOUCH_GAP) / 2;      /* 158 */
+constexpr int32_t GRID_H = (CONTENT_H - TOUCH_GAP) / 2;   /* 156 */
+
+/* A swipe that starts this close to the left edge and travels right is Back, on any screen that
+ * calls `attachBackSwipe`. */
+constexpr int32_t EDGE_SWIPE = 32;
+
+/* What the simulator looks for to hold Back, and a header's one action beside the title, to the
+ * header's height (`BACK_W` x `BACK_H`) instead of `TOUCH_MIN` square. Back is not counted against
+ * `TOUCH_MAX_TARGETS`; a header action is. */
+constexpr lv_obj_flag_t BACK_FLAG = LV_OBJ_FLAG_USER_2;
+constexpr lv_obj_flag_t HEADER_FLAG = LV_OBJ_FLAG_USER_3;
+
+/* A raised button that fills a target, with the hit area grown a little the way `makeButton`'s is. */
+lv_obj_t *makeBackButton(lv_obj_t *parent, const char *text, lv_event_cb_t on_back,
+                         void *user_data = nullptr);
+
+/*
+ * **Header**: Back at the top left, the title beside it, and an optional line under the title.
+ *
+ * The title is one line, cut with dots; a subtitle moves it up so both fit beside Back. `action`
+ * is an optional second header button at the top right (`TOUCH_MIN` x `BACK_H`), which narrows the
+ * title to the gap between the two.
+ */
+struct HeaderView {
+	lv_obj_t *back = nullptr;
+	lv_obj_t *title = nullptr;
+	lv_obj_t *subtitle = nullptr;
+	lv_obj_t *action = nullptr;
+	lv_obj_t *action_label = nullptr;
+};
+HeaderView buildHeader(lv_obj_t *parent, const char *back_text, const char *title, lv_event_cb_t on_back,
+                       void *user_data = nullptr, const char *action = nullptr);
+void setHeader(const HeaderView &view, const char *title, const char *subtitle);
+
+/* The one primary action on a screen: full width at the bottom, accent, ground-coloured words. */
+lv_obj_t *makePrimary(lv_obj_t *parent, const char *text, lv_event_cb_t on_tap, lv_obj_t **label_out = nullptr,
+                      void *user_data = nullptr);
+
+/* Fill a button with the accent and set its words in the ground colour, the primary look. */
+void makeLoud(lv_obj_t *button, lv_obj_t *label);
+
+/*
+ * Icons drawn as strokes, after the Lucide set the Cardputer's launcher uses, so a place has the
+ * same picture on both units. Drawn by a draw callback on a plain object: no canvas, no PSRAM, no
+ * font coverage to trust. The stroke takes the object's text colour.
+ */
+enum class Icon : uint8_t { None, Anchor, Play, Market, Me, Settings };
+lv_obj_t *makeIcon(lv_obj_t *parent, Icon icon, int32_t size, uint32_t colour);
+
+/*
+ * **Tile**: a pressable card with a picture, a name and a line under it, centred. The home grid,
+ * each place's choices and Settings are all tiles, so a thing you can press looks the same wherever
+ * it is. `icon` wins over `symbol` (an `LV_SYMBOL_*` string) when both are given; either may be absent.
+ */
+struct TileView {
+	lv_obj_t *button = nullptr;
+	lv_obj_t *icon = nullptr;
+	lv_obj_t *name = nullptr;
+	lv_obj_t *detail = nullptr;
+};
+TileView makeTile(lv_obj_t *parent, int32_t x, int32_t y, int32_t w, int32_t h, Icon icon,
+                  const char *symbol, const char *name, const char *detail, lv_event_cb_t on_tap,
+                  void *user_data = nullptr);
+
+/*
+ * Back by swiping right from the left edge, as well as by the button.
+ *
+ * LVGL raises `LV_EVENT_GESTURE` on whatever was pressed and bubbles it to the screen; this listens
+ * there and acts only when the press began within `EDGE_SWIPE` of the left edge, so a sideways flick
+ * across the face picker or the wheel still belongs to them. `on_back` gets an event whose user data
+ * is `user_data`, the same callback the Back button uses.
+ */
+void attachBackSwipe(lv_obj_t *screen, lv_event_cb_t on_back, void *user_data = nullptr);
+
+/*
+ * **Chooser**: a header with Back (and an optional action at its right), a line of context, and a
+ * scrolling list of finger-sized rows.
  *
  * The list scrolls and its scrollbar is always on rather than fading, because the scrollbar is the
- * only thing that tells somebody a seventh network exists — the fix for a list that silently held
+ * only thing that tells somebody a seventh network exists: the fix for a list that silently held
  * entries nobody could reach.
  */
 struct ChooserView {
 	lv_obj_t *page = nullptr;
-	lv_obj_t *title = nullptr;
+	HeaderView header;
+	lv_obj_t *title = nullptr; /* `header.title`, for callers that only set the words */
 	lv_obj_t *subtitle = nullptr;
 	lv_obj_t *list = nullptr;
-	lv_obj_t *action[3] = {nullptr, nullptr, nullptr};
 };
-ChooserView buildChooser(lv_obj_t *parent, const char *title, const char *action_0,
-                         const char *action_1, const char *action_2);
+ChooserView buildChooser(lv_obj_t *parent, const char *back_text, const char *title, lv_event_cb_t on_back,
+                         const char *action = nullptr);
 
-/* Style one row of a chooser's list. Called per row because the list is rebuilt from data. */
+/* Where a chooser's list starts and ends when the subtitle is one line. */
+constexpr int32_t CHOOSER_LIST_TOP = CONTENT_Y + 32;                 /* 136 */
+constexpr int32_t CHOOSER_LIST_SPAN = CONTENT_BOTTOM - CHOOSER_LIST_TOP; /* 292 */
+
+/* Style one row of a chooser's list: at least `TOUCH_MIN` tall. Called per row because the list is
+ * rebuilt from data. */
 void styleChooserRow(lv_obj_t *row);
 
 /* Light a list row only after a short rest or on a tap, so a swipe never flashes the row it started
@@ -388,25 +509,28 @@ bool listTapAllowed();
 void growHitArea(lv_obj_t *obj, int32_t grow_x, int32_t grow_y);
 
 /*
- * **Input**: a heading with a cancel button, a line of context, one field with a reveal button, and
- * the keypad.
+ * **Input**: Back and the field side by side across the top, a line of context, and the keypad
+ * under them.
+ *
+ * The keypad is the one screen with more than four targets, because a passphrase needs the
+ * alphabet. It takes everything under the context line, which makes its keys 104x69 on the letter
+ * rows: the biggest the panel holds, and short of `TOUCH_MIN` in height by 27 px. Tapping the field
+ * shows or hides the passphrase, so the field is the reveal control and no separate small button is
+ * needed.
  *
  * `lv_textarea` owns the cursor, scrolling and password masking, and `lv_buttonmatrix` owns hit
- * testing, which is four of the seven bugs the hand-drawn module had. The keypad's layout is
- * `pulse_keypad_model.h`. `keyboard` raises `LV_EVENT_READY` when submitted and `LV_EVENT_CANCEL` when
- * `cancel` is tapped (through `pulse_keypad::cancel`, called by the input's owner).
+ * testing. The keypad's layout is `pulse_keypad_model.h`. `keyboard` raises `LV_EVENT_READY` when
+ * submitted and `LV_EVENT_CANCEL` when `cancel` is tapped (through `pulse_keypad::cancel`, called by
+ * the input's owner).
  */
 struct InputView {
 	lv_obj_t *page = nullptr;
-	lv_obj_t *title = nullptr;
 	lv_obj_t *subtitle = nullptr;
 	lv_obj_t *field = nullptr;
-	lv_obj_t *reveal = nullptr;
-	lv_obj_t *reveal_label = nullptr;
 	lv_obj_t *cancel = nullptr;
 	lv_obj_t *keyboard = nullptr;
 };
-InputView buildInput(lv_obj_t *parent, const char *placeholder);
+InputView buildInput(lv_obj_t *parent, const char *back_text, const char *placeholder);
 
 /* ---------------------------------------------------------------------------------- the charge - */
 

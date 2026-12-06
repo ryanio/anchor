@@ -9,8 +9,10 @@
  * The board's builder puts LVGL's `src/` on the include path and the simulator puts its root. */
 #if __has_include("core/lv_obj_event_private.h")
 #include "core/lv_obj_event_private.h"
+#include "misc/lv_event_private.h"
 #else
 #include "src/core/lv_obj_event_private.h"
+#include "src/misc/lv_event_private.h"
 #endif
 
 namespace pulse_design {
@@ -102,66 +104,27 @@ constexpr int32_t STATUS_BAR_H = 4;
  * balanced lines for the sentences these screens actually carry. */
 constexpr int32_t STATUS_TEXT_W = SAFE_W - 2 * space::lg; /* 288 */
 
-/* ------------------------------------------------------------------------ the chooser's metrics - */
-
-constexpr int32_t CHOOSER_TITLE_Y = INSET;
-constexpr int32_t CHOOSER_SUB_Y = 56;
-constexpr int32_t CHOOSER_LIST_Y = 90;
-/*
- * `CHOOSER_LIST_HEIGHT` and not `..._LIST_H`, which is a name a file including `WiFi.h` cannot have.
- *
- * `LIST_H` is an include guard in one of the headers the ESP32 core drags in behind `WiFi.h`, so on
- * the board it expands to nothing and the line becomes `constexpr int32_t = 296;`. The desktop
- * simulator compiles against shims that include no such header and was perfectly happy — which is
- * worth writing down, because it is the one class of mistake this harness cannot catch and the only
- * cure is to compile for the board before believing it.
- */
-constexpr int32_t CHOOSER_ACTION_H = 56;
-constexpr int32_t CHOOSER_ACTION_Y = PANEL_H - INSET - CHOOSER_ACTION_H; /* 372 */
-constexpr int32_t CHOOSER_LIST_HEIGHT = CHOOSER_ACTION_Y - space::md - CHOOSER_LIST_Y;
-/*
- * Three buttons across the safe width, and the arithmetic used to be wrong.
- *
- * They were 109 wide under a comment reading "three of these plus two 8px gaps is 343 of 344" — a
- * figure computed when `INSET` was 12. The inset went to 20 after a heading came out clipped and the
- * button row did not follow, so the last button's right edge sat at 363: five pixels from the panel
- * edge, inside the rounded corner, on the only screen a stranger is guaranteed to see. Derived from
- * `SAFE_W` now, so the next inset change carries it.
- */
-constexpr int32_t CHOOSER_ACTION_GAP = space::sm;
-constexpr int32_t CHOOSER_ACTION_W = (SAFE_W - 2 * CHOOSER_ACTION_GAP) / 3; /* 104 */
-
 /* -------------------------------------------------------------------------- the input's metrics - */
 
-constexpr int32_t INPUT_TITLE_Y = INSET;
-/* Cancel sits beside the title rather than on the keypad, because the keypad's rows are spent on keys
- * that type. It is a close glyph rather than the word: "Cancel" cost the title 44 px and cut "Hidden
- * network" to "Hidden netw...". A longer network name is dotted where it meets the button. */
-constexpr int32_t INPUT_CANCEL_W = 52;
-constexpr int32_t INPUT_CANCEL_H = 44;
-constexpr int32_t INPUT_CANCEL_Y = INSET - 6;
-constexpr int32_t INPUT_TITLE_W = SAFE_W - INPUT_CANCEL_W - space::sm; /* 268 */
-constexpr int32_t INPUT_SUB_Y = 58;
-constexpr int32_t INPUT_FIELD_Y = 88;
-constexpr int32_t INPUT_FIELD_H = 52;
-constexpr int32_t INPUT_REVEAL_W = 64;
-constexpr int32_t INPUT_FIELD_W = SAFE_W - INPUT_REVEAL_W - space::sm; /* 256 */
 /*
- * The keypad: the safe width, 328 at x=20, 276 tall from y=152 to the safe bottom at 428.
- *
- * Four rows of 63 px and three columns of 104 px, with 8 px between keys: about 8.2 x 5 mm on this
- * 322 ppi glass. The ten-column `lv_keyboard` this replaced had 27 to 32 px keys, 2.5 mm wide, and
- * was reported from the first session on the physical unit as extremely hard to use. See
+ * Back and the field share the header row, and the keypad takes everything under the context line:
+ * the safe width, 300 tall from y=128 to the safe bottom at 428. Four rows of 69 px and three columns
+ * of 104 px with 8 px between keys, about 8.3 x 5.5 mm on this glass. The ten-column `lv_keyboard`
+ * this replaced had 27 to 32 px keys and was reported from the first physical session as extremely
+ * hard to use; the 63 px rows before this layout were reported as small. A key cannot reach
+ * `TOUCH_MIN` and still fit the alphabet on one screen, so this is as big as it gets. See
  * `pulse_keypad_model.h` for the layout and why it takes two taps a letter.
  *
- * It started 8 px from each side, inherited from that keyboard, and the second physical session
- * reported the rounded corners cutting part of the display off: the bottom row's outer keys reached
- * into both corners. It now keeps the same 20 px inset as every other screen.
+ * The keypad keeps the same 20 px inset as every other screen: an earlier 8 px left its bottom
+ * row's outer keys inside the rounded corners.
  */
+constexpr int32_t INPUT_FIELD_X = HEADER_TITLE_X;
+constexpr int32_t INPUT_FIELD_W = HEADER_TITLE_W; /* 220 */
+constexpr int32_t INPUT_SUB_Y = CONTENT_Y - 6;    /* 98 */
 constexpr int32_t INPUT_KB_X = INSET;
 constexpr int32_t INPUT_KB_W = SAFE_W; /* 328 */
-constexpr int32_t INPUT_KB_Y = 152;
-constexpr int32_t INPUT_KB_H = PANEL_H - INSET - INPUT_KB_Y; /* 276 */
+constexpr int32_t INPUT_KB_Y = 128;
+constexpr int32_t INPUT_KB_H = CONTENT_BOTTOM - INPUT_KB_Y; /* 300 */
 
 /*
  * Hidden, which LVGL's flex reads as "not in the track at all" — checked, not assumed.
@@ -469,6 +432,333 @@ void paintGround(lv_obj_t *screen)
 	lv_obj_set_scrollbar_mode(screen, LV_SCROLLBAR_MODE_OFF);
 }
 
+/* ------------------------------------------------------------------------------ the touch grid --- */
+
+lv_obj_t *makeBackButton(lv_obj_t *parent, const char *text, lv_event_cb_t on_back, void *user_data)
+{
+	char words[24];
+	snprintf(words, sizeof(words), LV_SYMBOL_LEFT " %s", text == nullptr ? "" : text);
+	lv_obj_t *back = makeButton(parent, INSET, HEADER_Y, BACK_W, BACK_H, words, type::body());
+	lv_obj_add_flag(back, BACK_FLAG);
+	if (on_back != nullptr) lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, user_data);
+	return back;
+}
+
+namespace {
+
+/* The gap a header's title has when an action sits at the right of the header. */
+constexpr int32_t HEADER_TITLE_W_WITH_ACTION = HEADER_TITLE_W - TOUCH_MIN - TOUCH_GAP; /* 112 */
+
+void placeHeaderTitle(const HeaderView &view, bool with_subtitle)
+{
+	const int32_t title_h = lv_font_get_line_height(type::title());
+	if (!with_subtitle) {
+		lv_obj_set_y(view.title, HEADER_Y + (HEADER_H - title_h) / 2);
+		return;
+	}
+	const int32_t sub_h = lv_font_get_line_height(type::caption());
+	const int32_t top = HEADER_Y + (HEADER_H - title_h - sub_h - space::xs) / 2;
+	lv_obj_set_y(view.title, top);
+	lv_obj_set_y(view.subtitle, top + title_h + space::xs);
+}
+
+}  // namespace
+
+HeaderView buildHeader(lv_obj_t *parent, const char *back_text, const char *title, lv_event_cb_t on_back,
+                       void *user_data, const char *action)
+{
+	HeaderView view;
+	view.back = makeBackButton(parent, back_text, on_back, user_data);
+	const int32_t width = action != nullptr ? HEADER_TITLE_W_WITH_ACTION : HEADER_TITLE_W;
+	view.title = makeLabel(parent, type::title(), colour::ink, HEADER_TITLE_X, HEADER_Y, width,
+	                       LV_TEXT_ALIGN_LEFT);
+	lv_label_set_long_mode(view.title, LV_LABEL_LONG_DOT);
+	lv_obj_set_height(view.title, lv_font_get_line_height(type::title()));
+	view.subtitle = makeLabel(parent, type::caption(), colour::ink_dim, HEADER_TITLE_X, HEADER_Y, width,
+	                          LV_TEXT_ALIGN_LEFT);
+	lv_label_set_long_mode(view.subtitle, LV_LABEL_LONG_DOT);
+	lv_obj_set_height(view.subtitle, lv_font_get_line_height(type::caption()));
+	if (action != nullptr) {
+		view.action = makeButton(parent, PANEL_W - INSET - TOUCH_MIN, HEADER_Y, TOUCH_MIN, BACK_H, action,
+		                         type::body(), &view.action_label);
+		lv_obj_add_flag(view.action, HEADER_FLAG);
+	}
+	setHeader(view, title, "");
+	return view;
+}
+
+void setHeader(const HeaderView &view, const char *title, const char *subtitle)
+{
+	if (view.title == nullptr) return;
+	setTextIfChanged(view.title, title == nullptr ? "" : title);
+	const bool with_subtitle = subtitle != nullptr && subtitle[0] != '\0';
+	setTextIfChanged(view.subtitle, with_subtitle ? subtitle : "");
+	showIfChanged(view.subtitle, with_subtitle);
+	placeHeaderTitle(view, with_subtitle);
+}
+
+void makeLoud(lv_obj_t *button, lv_obj_t *label)
+{
+	if (button == nullptr) return;
+	lv_obj_set_style_bg_color(button, hex(colour::accent), LV_PART_MAIN);
+	lv_obj_set_style_border_width(button, 0, LV_PART_MAIN);
+	lv_obj_set_style_bg_color(button, hex(colour::ink), LV_PART_MAIN | LV_STATE_PRESSED);
+	if (label != nullptr) lv_obj_set_style_text_color(label, hex(colour::ground), LV_PART_MAIN);
+}
+
+lv_obj_t *makePrimary(lv_obj_t *parent, const char *text, lv_event_cb_t on_tap, lv_obj_t **label_out,
+                      void *user_data)
+{
+	lv_obj_t *label = nullptr;
+	lv_obj_t *button = makeButton(parent, INSET, PRIMARY_Y, SAFE_W, PRIMARY_H, text, type::heading(), &label);
+	makeLoud(button, label);
+	if (on_tap != nullptr) lv_obj_add_event_cb(button, on_tap, LV_EVENT_CLICKED, user_data);
+	if (label_out != nullptr) *label_out = label;
+	return button;
+}
+
+/* ---------------------------------------------------------------------------------- the icons --- */
+
+namespace {
+
+/* Lucide draws on a 24-unit grid with a 2-unit stroke; these scale it to the object's size. */
+struct Pen {
+	lv_layer_t *layer;
+	int32_t x0;
+	int32_t y0;
+	int32_t size;
+	int32_t stroke;
+	lv_color_t colour;
+
+	int32_t px(float units) const { return (int32_t)(units * (float)size / 24.0f + 0.5f); }
+
+	void line(float x1, float y1, float x2, float y2) const
+	{
+		lv_draw_line_dsc_t dsc;
+		lv_draw_line_dsc_init(&dsc);
+		dsc.p1.x = x0 + px(x1);
+		dsc.p1.y = y0 + px(y1);
+		dsc.p2.x = x0 + px(x2);
+		dsc.p2.y = y0 + px(y2);
+		dsc.width = stroke;
+		dsc.color = colour;
+		dsc.round_start = 1;
+		dsc.round_end = 1;
+		lv_draw_line(layer, &dsc);
+	}
+
+	void arc(float cx, float cy, float r, int32_t from, int32_t to) const
+	{
+		lv_draw_arc_dsc_t dsc;
+		lv_draw_arc_dsc_init(&dsc);
+		dsc.center.x = x0 + px(cx);
+		dsc.center.y = y0 + px(cy);
+		dsc.radius = (uint16_t)(px(r) + stroke / 2);
+		dsc.width = stroke;
+		dsc.start_angle = from;
+		dsc.end_angle = to;
+		dsc.color = colour;
+		dsc.rounded = 1;
+		lv_draw_arc(layer, &dsc);
+	}
+
+	void dot(float cx, float cy, float r) const
+	{
+		lv_draw_rect_dsc_t dsc;
+		lv_draw_rect_dsc_init(&dsc);
+		dsc.bg_color = colour;
+		dsc.radius = LV_RADIUS_CIRCLE;
+		const int32_t rr = px(r) > 1 ? px(r) : 2;
+		lv_area_t area = {x0 + px(cx) - rr, y0 + px(cy) - rr, x0 + px(cx) + rr, y0 + px(cy) + rr};
+		lv_draw_rect(layer, &dsc, &area);
+	}
+
+	void outline(float x, float y, float w, float h, float r) const
+	{
+		lv_draw_rect_dsc_t dsc;
+		lv_draw_rect_dsc_init(&dsc);
+		dsc.bg_opa = LV_OPA_TRANSP;
+		dsc.border_color = colour;
+		dsc.border_width = stroke;
+		dsc.radius = px(r);
+		lv_area_t area = {x0 + px(x), y0 + px(y), x0 + px(x + w) - 1, y0 + px(y + h) - 1};
+		lv_draw_rect(layer, &dsc, &area);
+	}
+};
+
+void drawIcon(lv_event_t *event)
+{
+	lv_obj_t *obj = (lv_obj_t *)lv_event_get_current_target(event);
+	lv_layer_t *layer = lv_event_get_layer(event);
+	const Icon icon = (Icon)(uintptr_t)lv_event_get_user_data(event);
+	lv_area_t at;
+	lv_obj_get_coords(obj, &at);
+	const int32_t size = lv_area_get_width(&at);
+	int32_t stroke = (size + 6) / 12;
+	if (stroke < 2) stroke = 2;
+	const Pen pen = {layer, at.x1, at.y1, size, stroke, lv_obj_get_style_text_color(obj, LV_PART_MAIN)};
+	switch (icon) {
+		case Icon::Anchor: /* lucide "anchor" */
+			pen.arc(12, 5, 2.5f, 0, 360);
+			pen.line(12, 8, 12, 22);
+			pen.arc(12, 12, 10, 0, 180);
+			pen.line(2, 12, 5, 12);
+			pen.line(19, 12, 22, 12);
+			break;
+		case Icon::Play: /* lucide "gamepad-2", the body simplified to a rounded rectangle */
+			pen.outline(2, 5.5f, 20, 13, 6);
+			pen.line(6, 12, 10, 12);
+			pen.line(8, 10, 8, 14);
+			pen.dot(15, 13, 1.3f);
+			pen.dot(18, 10.5f, 1.3f);
+			break;
+		case Icon::Market: /* lucide "trending-up" */
+			pen.line(2, 17, 8.5f, 10.5f);
+			pen.line(8.5f, 10.5f, 13.5f, 15.5f);
+			pen.line(13.5f, 15.5f, 22, 7);
+			pen.line(16, 7, 22, 7);
+			pen.line(22, 7, 22, 13);
+			break;
+		case Icon::Me: /* lucide "smile" */
+			pen.arc(12, 12, 10, 0, 360);
+			pen.arc(12, 11, 5, 35, 145);
+			pen.dot(9, 9, 1.3f);
+			pen.dot(15, 9, 1.3f);
+			break;
+		case Icon::Settings: /* lucide "settings", the cog drawn as a ring with eight teeth */
+			pen.arc(12, 12, 3, 0, 360);
+			pen.arc(12, 12, 7, 0, 360);
+			for (int i = 0; i < 8; i++) {
+				static const float DX[8] = {1, 0.7071f, 0, -0.7071f, -1, -0.7071f, 0, 0.7071f};
+				static const float DY[8] = {0, 0.7071f, 1, 0.7071f, 0, -0.7071f, -1, -0.7071f};
+				pen.line(12 + DX[i] * 8.5f, 12 + DY[i] * 8.5f, 12 + DX[i] * 10.5f, 12 + DY[i] * 10.5f);
+			}
+			break;
+		case Icon::None:
+		default:
+			break;
+	}
+}
+
+}  // namespace
+
+lv_obj_t *makeIcon(lv_obj_t *parent, Icon icon, int32_t size, uint32_t rgb)
+{
+	lv_obj_t *obj = lv_obj_create(parent);
+	lv_obj_set_size(obj, size, size);
+	lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, LV_PART_MAIN);
+	lv_obj_set_style_border_width(obj, 0, LV_PART_MAIN);
+	lv_obj_set_style_pad_all(obj, 0, LV_PART_MAIN);
+	lv_obj_set_style_radius(obj, 0, LV_PART_MAIN);
+	lv_obj_set_style_text_color(obj, hex(rgb), LV_PART_MAIN);
+	lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_flag(obj, LV_OBJ_FLAG_EVENT_BUBBLE);
+	lv_obj_add_event_cb(obj, drawIcon, LV_EVENT_DRAW_MAIN, (void *)(uintptr_t)icon);
+	return obj;
+}
+
+/* ----------------------------------------------------------------------------------- the tile --- */
+
+TileView makeTile(lv_obj_t *parent, int32_t x, int32_t y, int32_t w, int32_t h, Icon icon,
+                  const char *symbol, const char *name, const char *detail, lv_event_cb_t on_tap,
+                  void *user_data)
+{
+	TileView view;
+	view.button = lv_button_create(parent);
+	lv_obj_t *b = view.button;
+	lv_obj_set_pos(b, x, y);
+	lv_obj_set_size(b, w, h);
+	lv_obj_set_style_bg_color(b, hex(colour::raised), LV_PART_MAIN);
+	lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+	lv_obj_set_style_border_color(b, hex(colour::edge), LV_PART_MAIN);
+	lv_obj_set_style_border_width(b, 1, LV_PART_MAIN);
+	lv_obj_set_style_radius(b, radius::lg, LV_PART_MAIN);
+	lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
+	lv_obj_set_style_pad_all(b, space::sm, LV_PART_MAIN);
+	lv_obj_set_style_pad_row(b, space::xs, LV_PART_MAIN);
+	/* Pressed is the accent on the border and a lighter fill, so the words stay readable. */
+	lv_obj_set_style_bg_color(b, hex(colour::edge), LV_PART_MAIN | LV_STATE_PRESSED);
+	lv_obj_set_style_border_color(b, hex(colour::accent), LV_PART_MAIN | LV_STATE_PRESSED);
+	lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+	const int32_t inner = w - 2 * space::sm - 2; /* inside the 1 px border too */
+	if (icon != Icon::None) {
+		view.icon = makeIcon(b, icon, h >= 140 ? 48 : 36, colour::accent);
+		lv_obj_set_style_margin_bottom(view.icon, space::xs, LV_PART_MAIN);
+	} else if (symbol != nullptr && symbol[0] != '\0') {
+		view.icon = makeFlowLabel(b, type::title(), colour::accent, inner, false);
+		lv_label_set_text(view.icon, symbol);
+	}
+	view.name = makeFlowLabel(b, type::heading(), colour::ink, inner, false);
+	lv_label_set_text(view.name, name == nullptr ? "" : name);
+	view.detail = makeFlowLabel(b, type::label(), colour::ink_dim, inner, true);
+	lv_label_set_text(view.detail, detail == nullptr ? "" : detail);
+	showIf(view.detail, detail != nullptr && detail[0] != '\0');
+	if (on_tap != nullptr) lv_obj_add_event_cb(b, on_tap, LV_EVENT_CLICKED, user_data);
+	return view;
+}
+
+/* ------------------------------------------------------------------------------ the back swipe --- */
+
+namespace {
+
+lv_point_t swipeFrom = {0, 0};
+bool swipeWatched = false;
+
+void onSwipePressed(lv_event_t *event)
+{
+	lv_indev_t *indev = (lv_indev_t *)lv_event_get_current_target(event);
+	if (indev != nullptr) lv_indev_get_point(indev, &swipeFrom);
+}
+
+struct SwipeBack {
+	lv_event_cb_t cb;
+	void *user_data;
+};
+
+void onGesture(lv_event_t *event)
+{
+	lv_indev_t *indev = lv_indev_active();
+	if (indev == nullptr || swipeFrom.x > EDGE_SWIPE) return;
+	if (lv_indev_get_gesture_dir(indev) != LV_DIR_RIGHT) return;
+	SwipeBack *back = (SwipeBack *)lv_event_get_user_data(event);
+	if (back == nullptr || back->cb == nullptr) return;
+	/* No click on whatever the swipe started over when the finger lifts. */
+	lv_indev_wait_release(indev);
+	swipeFrom.x = PANEL_W;
+	lv_event_t forwarded = *event;
+	forwarded.user_data = back->user_data;
+	back->cb(&forwarded);
+}
+
+void freeSwipe(lv_event_t *event)
+{
+	lv_free(lv_event_get_user_data(event));
+}
+
+}  // namespace
+
+void attachBackSwipe(lv_obj_t *screen, lv_event_cb_t on_back, void *user_data)
+{
+	if (screen == nullptr || on_back == nullptr) return;
+	if (!swipeWatched) {
+		for (lv_indev_t *indev = lv_indev_get_next(nullptr); indev != nullptr; indev = lv_indev_get_next(indev)) {
+			if (lv_indev_get_type(indev) != LV_INDEV_TYPE_POINTER) continue;
+			lv_indev_add_event_cb(indev, onSwipePressed, LV_EVENT_PRESSED, nullptr);
+			swipeWatched = true;
+		}
+	}
+	SwipeBack *back = (SwipeBack *)lv_malloc(sizeof(SwipeBack));
+	if (back == nullptr) return;
+	back->cb = on_back;
+	back->user_data = user_data;
+	lv_obj_add_event_cb(screen, onGesture, LV_EVENT_GESTURE, back);
+	lv_obj_add_event_cb(screen, freeSwipe, LV_EVENT_DELETE, back);
+}
+
 /* -------------------------------------------------------------------------------- the reading --- */
 
 ReadingView buildReading(lv_obj_t *parent)
@@ -608,7 +898,7 @@ StatusView buildStatus(lv_obj_t *parent, bool with_actions)
 		lv_obj_set_style_bg_opa(view.actions, LV_OPA_TRANSP, LV_PART_MAIN);
 		lv_obj_set_style_border_width(view.actions, 0, LV_PART_MAIN);
 		lv_obj_set_style_pad_all(view.actions, 0, LV_PART_MAIN);
-		lv_obj_set_style_margin_top(view.actions, space::xl, LV_PART_MAIN);
+		lv_obj_set_style_margin_top(view.actions, space::lg, LV_PART_MAIN);
 		lv_obj_remove_flag(view.actions, LV_OBJ_FLAG_SCROLLABLE);
 		lv_obj_remove_flag(view.actions, LV_OBJ_FLAG_CLICKABLE);
 		lv_obj_set_flex_flow(view.actions, LV_FLEX_FLOW_ROW);
@@ -655,63 +945,52 @@ void applyStatus(const StatusView &view, const StatusCopy &copy)
 void onListScroll(lv_event_t *event);
 void watchContacts();
 
-ChooserView buildChooser(lv_obj_t *parent, const char *title, const char *action_0,
-                         const char *action_1, const char *action_2)
+ChooserView buildChooser(lv_obj_t *parent, const char *back_text, const char *title, lv_event_cb_t on_back,
+                         const char *action)
 {
 	ChooserView view;
 	view.page = makePage(parent);
+	view.header = buildHeader(view.page, back_text, title, on_back, nullptr, action);
+	view.title = view.header.title;
 
-	view.title = makeLabel(view.page, type::title(), colour::ink, INSET, CHOOSER_TITLE_Y, SAFE_W,
-	                       LV_TEXT_ALIGN_LEFT);
-	lv_label_set_text(view.title, title);
 	/*
-	 * The subtitle is `ink` rather than `ink_dim`, and a size up from where it started.
+	 * The subtitle is `ink` rather than `ink_dim`.
 	 *
-	 * It was reported twice from the desk as looking "italicised" and "super slanted" while rendering
-	 * perfectly in the simulator. The cause turned out to be odd-column addressing on the CO5300 and
-	 * is fixed in `pulse.ino`, but the brightness went up on the way and stayed: at `ink_dim` on near
-	 * black this was the faintest text on the panel, and a line of context nobody can read is a line
-	 * that may as well not be drawn.
+	 * It was reported twice from the desk as looking "italicised" while rendering perfectly in the
+	 * simulator. The cause was odd-column addressing on the CO5300, fixed in `pulse.ino`, but the
+	 * brightness went up on the way and stayed: at `ink_dim` on near black this was the faintest text
+	 * on the panel, and a line of context nobody can read may as well not be drawn.
 	 */
-	view.subtitle = makeLabel(view.page, type::body(), colour::ink, INSET, CHOOSER_SUB_Y, SAFE_W,
+	view.subtitle = makeLabel(view.page, type::body(), colour::ink, INSET, CONTENT_Y, SAFE_W,
 	                          LV_TEXT_ALIGN_LEFT);
+	lv_label_set_long_mode(view.subtitle, LV_LABEL_LONG_DOT);
 	lv_label_set_text(view.subtitle, "");
 
 	view.list = lv_list_create(view.page);
 	lv_obj_add_event_cb(view.list, onListScroll, LV_EVENT_SCROLL, nullptr);
 	watchContacts();
-	lv_obj_set_pos(view.list, INSET, CHOOSER_LIST_Y);
-	lv_obj_set_size(view.list, SAFE_W, CHOOSER_LIST_HEIGHT);
-	lv_obj_set_style_bg_color(view.list, hex(colour::surface), LV_PART_MAIN);
-	lv_obj_set_style_bg_opa(view.list, LV_OPA_COVER, LV_PART_MAIN);
-	lv_obj_set_style_border_color(view.list, hex(colour::edge), LV_PART_MAIN);
-	lv_obj_set_style_border_width(view.list, 1, LV_PART_MAIN);
-	lv_obj_set_style_radius(view.list, radius::md, LV_PART_MAIN);
-	lv_obj_set_style_pad_all(view.list, space::sm, LV_PART_MAIN);
-	lv_obj_set_style_pad_row(view.list, space::sm, LV_PART_MAIN);
+	lv_obj_set_pos(view.list, INSET, CHOOSER_LIST_TOP);
+	lv_obj_set_size(view.list, SAFE_W, CHOOSER_LIST_SPAN);
+	lv_obj_set_style_bg_opa(view.list, LV_OPA_TRANSP, LV_PART_MAIN);
+	lv_obj_set_style_border_width(view.list, 0, LV_PART_MAIN);
+	lv_obj_set_style_radius(view.list, 0, LV_PART_MAIN);
+	lv_obj_set_style_pad_all(view.list, 0, LV_PART_MAIN);
+	/* Rows a target's gap apart, so two neighbours never read as one. */
+	lv_obj_set_style_pad_row(view.list, TOUCH_GAP, LV_PART_MAIN);
 	/* The scrollbar is the only thing that tells somebody a seventh row exists. It is the fix for a
 	 * list that silently held entries nobody could reach, so it is always on rather than fading. */
 	lv_obj_set_scrollbar_mode(view.list, LV_SCROLLBAR_MODE_ON);
 	/*
 	 * Vertically only. The first render came back with a horizontal scrollbar across the bottom,
 	 * because a row's content is a hair wider than the space left once the vertical bar has taken its
-	 * six pixels — so the list was draggable sideways into nothing. Harmless to look at and not
-	 * harmless to use: a finger dragging down a list that also slides left is a list that fights back.
-	 * Seen in the PNG, not deduced.
+	 * six pixels, so the list was draggable sideways into nothing. A finger dragging down a list that
+	 * also slides left is a list that fights back. Seen in the PNG, not deduced.
 	 */
 	lv_obj_set_scroll_dir(view.list, LV_DIR_VER);
 	lv_obj_set_style_bg_color(view.list, hex(colour::ink_dim), LV_PART_SCROLLBAR);
 	lv_obj_set_style_bg_opa(view.list, LV_OPA_COVER, LV_PART_SCROLLBAR);
 	lv_obj_set_style_width(view.list, 4, LV_PART_SCROLLBAR);
 	lv_obj_set_style_radius(view.list, 2, LV_PART_SCROLLBAR);
-
-	const char *const text[3] = {action_0, action_1, action_2};
-	for (int i = 0; i < 3; i++) {
-		if (!has(text[i])) continue;
-		view.action[i] =
-		    makeButton(view.page, INSET + i * (CHOOSER_ACTION_W + CHOOSER_ACTION_GAP),
-		               CHOOSER_ACTION_Y, CHOOSER_ACTION_W, CHOOSER_ACTION_H, text[i], type::body());
-	}
 	return view;
 }
 
@@ -722,10 +1001,22 @@ void styleChooserRow(lv_obj_t *row)
 	lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
 	lv_obj_set_style_text_color(row, hex(colour::ink), LV_PART_MAIN);
 	lv_obj_set_style_text_font(row, type::body(), LV_PART_MAIN);
-	lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
-	lv_obj_set_style_radius(row, radius::sm, LV_PART_MAIN);
+	lv_obj_set_style_border_color(row, hex(colour::edge), LV_PART_MAIN);
+	lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
+	lv_obj_set_style_radius(row, radius::md, LV_PART_MAIN);
 	lv_obj_set_style_pad_hor(row, space::md, LV_PART_MAIN);
 	lv_obj_set_style_pad_ver(row, space::md, LV_PART_MAIN);
+	/* A row is a target, so it is at least a finger tall however little it says. */
+	lv_obj_set_style_min_height(row, TOUCH_MIN, LV_PART_MAIN);
+	/* And what it says sits in the middle of that height, not at the top. LVGL places a content-sized
+	 * row's lines at the top whatever the alignment says, so the row is a fixed target's height; a
+	 * caller whose rows say more sets `LV_SIZE_CONTENT` back and lays them out as a centred column. */
+	lv_obj_set_height(row, TOUCH_MIN);
+	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	/* A tap on a row half under the list's bottom edge is a tap, not a request to scroll it into
+	 * view first. LVGL's scroll-on-focus started a scroll animation that the scroll guard below then
+	 * read as a flick, so the tap was dropped. */
+	lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLL_ON_FOCUS);
 	/* Clear of the scrollbar, which the list draws inside its own right edge. Without this a row's
 	 * trailing metadata ends underneath it and reads as clipped even though the label fits. */
 	lv_obj_set_style_pad_right(row, space::md + 6, LV_PART_MAIN);
@@ -898,44 +1189,42 @@ void delayPressHighlight(lv_obj_t *row)
 
 /* ---------------------------------------------------------------------------------- the input --- */
 
-InputView buildInput(lv_obj_t *parent, const char *placeholder)
+namespace {
+
+void onFieldTap(lv_event_t *event)
+{
+	lv_obj_t *field = (lv_obj_t *)lv_event_get_current_target(event);
+	lv_textarea_set_password_mode(field, !lv_textarea_get_password_mode(field));
+}
+
+}  // namespace
+
+InputView buildInput(lv_obj_t *parent, const char *back_text, const char *placeholder)
 {
 	InputView view;
 	view.page = makePage(parent);
 
-	view.title = makeLabel(view.page, type::title(), colour::ink, INSET, INPUT_TITLE_Y,
-	                       INPUT_TITLE_W, LV_TEXT_ALIGN_LEFT);
-	lv_label_set_text(view.title, "");
-	view.subtitle = makeLabel(view.page, type::body(), colour::ink_dim, INSET, INPUT_SUB_Y, SAFE_W,
-	                          LV_TEXT_ALIGN_LEFT);
-	lv_label_set_text(view.subtitle, "");
+	view.cancel = makeBackButton(view.page, back_text, nullptr);
 
 	view.field = lv_textarea_create(view.page);
 	/* `set_one_line` before `set_size`: it sets the height to `LV_SIZE_CONTENT` itself, so called
-	 * afterwards it undoes the height and leaves a short field beside a tall button — eight pixels of
-	 * misalignment that is invisible in the source and obvious in a render. */
+	 * afterwards it undoes the height. */
 	lv_textarea_set_one_line(view.field, true);
-	lv_obj_set_pos(view.field, INSET, INPUT_FIELD_Y);
-	lv_obj_set_size(view.field, INPUT_FIELD_W, INPUT_FIELD_H);
+	lv_obj_set_pos(view.field, INPUT_FIELD_X, HEADER_Y);
+	lv_obj_set_size(view.field, INPUT_FIELD_W, HEADER_H);
 	lv_textarea_set_placeholder_text(view.field, placeholder);
 	/*
 	 * A middle dot, asked for by name, because LVGL will not choose it on its own.
 	 *
 	 * `lv_textarea_get_password_bullet` asks the *font* whether it carries U+2022 and quietly returns
-	 * "*" when it does not — so the masked field came out as a row of asterisks, which on this glass
-	 * read as ragged and hard to count. Setting it explicitly is the whole fix, provided the face has
-	 * the glyph; if it does not this renders as a placeholder box rather than falling back, which is
-	 * why it was checked in the simulator rather than assumed.
+	 * "*" when it does not, so the masked field came out as a row of asterisks, which on this glass
+	 * read as ragged and hard to count.
 	 */
 	lv_textarea_set_password_bullet(view.field, "•");
 	/*
-	 * The character shows for a moment and then becomes a dot, and the moment is short.
-	 *
-	 * LVGL's default is 1500ms, reported on this panel as a glyph that looks wrong for most of a
-	 * second before resolving. The point of showing it at all is to confirm the key that registered,
-	 * which a glance answers; anything longer is a passphrase sitting in the clear on a screen
-	 * somebody is holding in a room with other people in it. The eye button is the considered way to
-	 * read the whole thing back.
+	 * The character shows for a moment and then becomes a dot, and the moment is short. LVGL's default
+	 * is 1500 ms, reported on this panel as a glyph that looks wrong for most of a second. Tapping the
+	 * field is the considered way to read the whole thing back.
 	 */
 	lv_textarea_set_password_show_time(view.field, 400);
 	lv_obj_set_style_text_font(view.field, type::heading(), LV_PART_MAIN);
@@ -945,14 +1234,16 @@ InputView buildInput(lv_obj_t *parent, const char *placeholder)
 	lv_obj_set_style_border_color(view.field, hex(colour::edge), LV_PART_MAIN);
 	lv_obj_set_style_border_width(view.field, 1, LV_PART_MAIN);
 	lv_obj_set_style_radius(view.field, radius::sm, LV_PART_MAIN);
+	lv_obj_set_style_pad_hor(view.field, space::md, LV_PART_MAIN);
+	lv_obj_set_style_pad_ver(view.field, (HEADER_H - 2 - lv_font_get_line_height(type::heading())) / 2,
+	                         LV_PART_MAIN);
 	lv_obj_set_style_text_color(view.field, hex(colour::ink_faint), LV_PART_TEXTAREA_PLACEHOLDER);
+	lv_obj_add_event_cb(view.field, onFieldTap, LV_EVENT_SHORT_CLICKED, nullptr);
 
-	view.reveal = makeButton(view.page, INSET + INPUT_FIELD_W + space::sm, INPUT_FIELD_Y,
-	                         INPUT_REVEAL_W, INPUT_FIELD_H, LV_SYMBOL_EYE_OPEN, type::heading(),
-	                         &view.reveal_label);
-
-	view.cancel = makeButton(view.page, PANEL_W - INSET - INPUT_CANCEL_W, INPUT_CANCEL_Y,
-	                         INPUT_CANCEL_W, INPUT_CANCEL_H, LV_SYMBOL_CLOSE, type::heading(), nullptr);
+	view.subtitle = makeLabel(view.page, type::body(), colour::ink_dim, INSET, INPUT_SUB_Y, SAFE_W,
+	                          LV_TEXT_ALIGN_LEFT);
+	lv_label_set_long_mode(view.subtitle, LV_LABEL_LONG_DOT);
+	lv_label_set_text(view.subtitle, "");
 
 	view.keyboard = pulse_keypad::create(view.page, view.field);
 	lv_obj_set_pos(view.keyboard, INPUT_KB_X, INPUT_KB_Y);

@@ -1,8 +1,9 @@
 # `apps/esp32/pulse/`: the LVGL firmware
 
 This is the independent firmware for the Waveshare ESP32-S3-Touch-AMOLED-1.8 (V2). It draws its own
-screen, joins Wi-Fi on the device, and reads public portfolio and discovery data for configured
-addresses without a desktop process.
+screen, joins Wi-Fi on the device, and reads public trending data without a desktop process. It is
+Anchor, the same OS as the Cardputer: the same four places, the same words (`apps/shell/`), and
+the same player stats.
 
 The driver is based on one measured V2 unit. Other intended units still need their back-label
 revision checked against [`docs/device-hardware.md`](../../../docs/device-hardware.md) before
@@ -32,6 +33,42 @@ scale and the four shapes of screen this firmware has. Nothing else names a colo
   list), `buildInput` (the passphrase keypad, `pulse_keypad.{h,cpp}` over the host-tested
   `pulse_keypad_model.h`). Every screen in the firmware is one of them, and
   the Wi-Fi join result and the ambient "Not set up" screen are now the *same* archetype.
+
+## The touch grid
+
+Every target is at least 96 x 96 px (`TOUCH_MIN`), about 7.5 mm on this glass, with 12 px
+(`TOUCH_GAP`) between neighbours and at most four on a screen besides Back. Back is 96 x 72, top
+left, and so is a header's one action beside the title. Every screen is the same three bands:
+
+- the header (`buildHeader`): Back, the title, and an optional one-line subtitle under it;
+- the content, from y 104 to 428;
+- at most one full-width primary action (`makePrimary`), 328 x 96 at the bottom, accent fill with
+  ground text.
+
+A swipe that starts in the left 32 px and travels right is Back too (`attachBackSwipe`). The
+simulator enforces the sizes, the count and the gaps on the final screen of every run
+(`--allow-small-targets` turns the failure into a report). The passphrase keypad is the one
+exception: its twelve keys are 104 x 69, as big as three columns and four rows fit under the header.
+
+## The screens
+
+| Place | Screen | Targets |
+| --- | --- | --- |
+| Home | `pulse_companion`: status line (Wi-Fi, battery), the companion small beside your name and its line, then the four places | four tiles, 158 x 138 |
+| Play | `pulse_places` | Party, Floor Guess: 328 x 156 each |
+| Play, Party | `pulse_party`: menu, rooms nearby, lobby, rounds, final standings | Join and Practice 158 x 180, Host a room 328 x 96; answer cards 158 x 188 |
+| Play, Floor Guess | `pulse_floor` | Higher and Lower 158 x 96, or Play again 328 x 96 |
+| Market | `pulse_places` | Trending, Spin: 328 x 156 each |
+| Market, Trending | `pulse_explore`: the list, live or the dated snapshot, and a page per token | rows 328 x 96 |
+| Market, Spin | `pulse_fidget` | the wheel, 256 x 272 |
+| Me | `pulse_me`: name, face, and stats from `shell::PlayerStats` | Name and Face 158 x 120 |
+| Settings | `pulse_settings`: Wi-Fi, Sound, Brightness, About | four tiles, 158 x 156 |
+| Settings, About | build, board, battery, Wi-Fi, uptime, data; Power off | Power off 328 x 96 |
+
+The name is the party name, kept under `party/avatar` where Party always kept it; Me changes it and
+Party shows it. Stats are stored as hex under `me/stats`. Party adds each finished game (practice
+included) and Floor Guess each answer; Floor Guess's old best streak under `floor/best` is folded in
+on the first boot and the old key removed.
 
 The status archetype is why this exists. Every state with no data used to be drawn as a reading with
 one row filled — the state word landing in the right-aligned 40 px value column at x=123 with three
@@ -123,49 +160,50 @@ apps/esp32/sim/lvgl.sh $S --fidget --lead 3000 --drag 300,218,184,330,180 --wait
   --gap 6000 --expect-serial "wheel landed on" --shot /tmp/fling
 ```
 
-Party (the Party button on the home screen, [docs/party.md](../../../docs/party.md)) plays against
-computer players in the simulator. `--party host|join|hostleft|quick` picks the table and opens it:
+Party (Play, Party; [docs/party.md](../../../docs/party.md)) plays against computer players in the
+simulator. `--party host|join|hostleft|quick` picks the table and opens it:
 
 ```bash
 # host a room, three bots join, start, and pick A
-apps/esp32/sim/lvgl.sh --party host --shot /tmp/party --taps "184,200 184,388 100,220"
+apps/esp32/sim/lvgl.sh --party host --shot /tmp/party --taps "184,380 184,380 99,246"
 # join a bot's room whose host is switched off in round two
-apps/esp32/sim/lvgl.sh --party hostleft --gap 3000 --taps "184,298 270,220 270,220 270,220" \
+apps/esp32/sim/lvgl.sh --party hostleft --gap 3000 --taps "99,194 184,152 269,246 269,246" \
   --quit-after 30000 --expect-visible "Host left"
 ```
 
+`--place play|market|me|settings` opens a place after setup, the way its tile on home does.
+
 ## Add a screen
 
-`pulse_example.{h,cpp}` is a working template. It is compiled into the firmware and the simulator,
-and `--example` opens it.
+`pulse_places.cpp` (Play and Market) and `pulse_me.cpp` are the models: short, and built the way
+every screen is.
 
-1. Copy `pulse_example.h` and `pulse_example.cpp` to `pulse_<name>.{h,cpp}` and rename the namespace
-   and include guard. The header comment explains the lifecycle: one empty screen object for the
-   life of the unit, children built on `LV_EVENT_SCREEN_LOAD_START` and deleted on
-   `LV_EVENT_SCREEN_UNLOADED`. Keep it. A screen that is not showing then costs the LVGL pool
-   nothing, which matters because the crowded Wi-Fi scan is the pool's tightest moment.
-2. Fill in `populate()` with `pulse_design` pieces: `makeLabel`, `makeButton`, the `type::` and
-   `colour::` names, and positions inside `INSET` / `SAFE_W`. Never name a raw colour or font.
-   Clear every child pointer in `depopulate()`, along with any `lv_timer` you started.
+1. Make `pulse_<name>.{h,cpp}` with `begin()` and `open()`. `open()` remembers
+   `lv_screen_active()` so Back can return to it, builds the screen, and loads it. Back deletes it
+   (`lv_screen_load_anim(..., true)`), so a screen that is not showing costs the LVGL pool nothing,
+   which matters because the crowded Wi-Fi scan is the pool's tightest moment. A screen used often
+   can keep one empty screen object and build its children on `LV_EVENT_SCREEN_LOAD_START` instead,
+   as `pulse_floor.cpp` does.
+2. Start with `buildHeader` and `attachBackSwipe`. Lay the content out between `CONTENT_Y` and
+   `CONTENT_BOTTOM` with `makeTile`, rows of `TOUCH_MIN`, and `makePrimary` for the one main action.
+   Never name a raw colour, font or size below the touch grid's.
 3. Write labels through `setTextIfChanged` and visibility through `showIfChanged`. LVGL invalidates
    on every set, so writing the same text on a timer keeps the panel redrawing.
-4. Data arrives through a plain setter (`setCount` in the template) that copies into plain variables
-   and calls `show()`. Call it from `refresh_feed()` in `pulse.ino`, where the other screens get
-   theirs.
-5. Wire it up: `#include` it and call `pulse_<name>::begin()` in `setup()` in `pulse.ino`, give
-   something an `open` action (a button on the companion, like Spin, or a row in Settings), and add
-   `"$sketch/pulse_<name>.cpp"` to the source list in `apps/esp32/sim/lvgl.sh`.
-6. Optionally add a `--<name>` flag in `apps/esp32/sim/src/lvgl_main.cpp` that calls `open()` after
-   setup, then photograph it: `apps/esp32/sim/lvgl.sh --<name> --shot /tmp/x`, and check it with
-   `--expect-visible`.
-7. Run `node scripts/device.ts sim esp32` and `build esp32`. The sim fails on allocation warnings and
-   on drawing into the rounded corners.
+4. Data arrives through a plain setter that copies into plain variables. Call it from
+   `refresh_feed()` in `pulse.ino`, where the other screens get theirs.
+5. Wire it up: call `begin()` in `setup()` in `pulse.ino`, give a place a tile that opens it
+   (`pulse_places::Actions`), and add `"$sketch/pulse_<name>.cpp"` to the source list in
+   `apps/esp32/sim/lvgl.sh`.
+6. Add a scene to `simEsp32` in `scripts/device.ts` that taps its way there from home and checks it
+   with `--expect-visible`.
+7. Run `node scripts/device.ts sim esp32` and `build esp32`. The sim fails on allocation warnings,
+   on drawing into the rounded corners, and on a target that breaks the touch grid.
 
 ## Battery and power off
 
-`pulse_power.{h,cpp}` talks to the AXP2101 at 0x34. The charge shows as a chip on the metadata line
-of every ambient screen, and a 1.4-second hold on that chip opens a confirmation that will switch the
-unit off. `docs/devices-esp32.md` has the register table and the source each number came from.
+`pulse_power.{h,cpp}` talks to the AXP2101 at 0x34. The charge shows as a chip on home's status
+line. Settings, About, Power off opens a confirmation that will switch the unit off; a 1.4-second
+hold on the battery chip opens the same confirmation, for whoever already knows it. `docs/devices-esp32.md` has the register table and the source each number came from.
 
 ```bash
 apps/esp32/sim/lvgl.sh --saved "Home:x" --feed live --battery 78,3860
@@ -174,9 +212,9 @@ apps/esp32/sim/lvgl.sh --saved "Home:x" --feed live --battery 42,3780,charging
 apps/esp32/sim/lvgl.sh --saved "Home:x" --feed live --battery 0,0,none,usb
 apps/esp32/sim/lvgl.sh --saved "Home:x" --feed live --power
 
-# the gesture, then the button, then what the PMU was actually asked to do
+# Settings, About, Power off, then the confirmation's Power off, then what the PMU was asked to do
 apps/esp32/sim/lvgl.sh --saved "Home:x" --feed live --battery 42,3780 \
-  --hold 270,410,2600 --tap 269,308 --shot /tmp/power
+  --taps "269,359 269,350 184,380 269,326" --shot /tmp/power
 ```
 
 The run prints `AXP2101 0x10 = 0x31, power off COMMANDED` when the shutdown bit was written, which is

@@ -3,27 +3,26 @@
 
 #include <lvgl.h>
 
+#include "../../shell/places.h"
 #include "pulse_companion_model.h"
 
 /*
- * The companion, drawn: a character on its own LVGL screen that blinks, breathes, reacts to the
- * readings, and says one of them each time it is tapped. See `pulse_companion_model.h` for what it
- * reacts to and why none of it is invented.
+ * Home. A status line, the companion small beside your name and what it has to say, and the four
+ * places (`shell::PLACES`) as a 2x2 grid of tiles. The companion blinks, breathes, reacts to the
+ * readings, and moves on to its next line every few seconds. See `pulse_companion_model.h` for what
+ * it reacts to and why none of it is invented.
  *
- * It owns its screen the way Explore does. `open()` loads it; Explore's Back returns to it because
- * Explore remembers whichever screen opened it.
+ * Every place remembers the screen that opened it, so its Back comes here.
  */
 namespace pulse_companion {
 
-using Action = void (*)();
+using PlaceAction = void (*)(shell::Place place);
 
-void begin(Action openExplore, Action openWifi, Action openFidget = nullptr, Action openParty = nullptr,
-           Action openGuess = nullptr);
+void begin(PlaceAction openPlace);
 void open();
 bool active();
 
-/* The empty glass behind the character, for gestures such as the Wi-Fi hold that belong on the home
- * screen. Builds the screen if it is not built yet. */
+/* The home screen's ground. Builds the screen if it is not built yet. */
 lv_obj_t *surface();
 
 /* Called on each feed refresh with the latest readings. Cheap when nothing changed. */

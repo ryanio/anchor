@@ -1,14 +1,14 @@
 #include "pulse_floor.h"
 
-#include <Preferences.h>
 #include <lvgl.h>
 #include <stdio.h>
-#include <stdlib.h>
+#include <string.h>
 
 #include "pulse_audio.h"
 #include "pulse_charm.h"
 #include "pulse_design.h"
 #include "pulse_floor_model.h"
+#include "pulse_me.h"
 #include "pulse_offline.h"
 
 /*
@@ -20,36 +20,38 @@
  * own event.
  *
  * Geometry: every rectangle is inside the safe area (`INSET` from each edge, clear of the rounded
- * corners) and starts on an even column, which the CO5300 needs (docs/devices-esp32.md). The two
- * call buttons are 158 x 64, about 12 x 5 mm on this 29 mm wide panel: a thumb, not a fingertip.
+ * corners) and starts on an even column, which the CO5300 needs (docs/devices-esp32.md). The layout
+ * is every screen's: Back and the title in the header, with the streak under the title; the cards in
+ * the middle; Higher and Lower side by side in the primary action's place at the bottom, 158 x 96
+ * each, or one full-width Play again after a wrong call.
+ *
+ * Each answer goes to `pulse_me`, which keeps the best streak and the count of right answers that Me
+ * shows. The best streak used to live under `floor/best`; `pulse_me` folds it in once.
  */
 namespace pulse_floor {
 namespace {
 
 using namespace pulse_design;
 
-constexpr const char *STORE = "floor";
-constexpr const char *BEST_KEY = "best";
 /* How long a right call stays up before the next card. A wrong one waits for Play again. */
 constexpr uint32_t RIGHT_HOLD_MS = 1100;
 
-constexpr int32_t SCORE_Y = 80;
-constexpr int32_t QUESTION_Y = 106;
-constexpr int32_t CARD_Y = 140;
-constexpr int32_t CARD_H = 150;
-constexpr int32_t CARD_W = (SAFE_W - space::md) / 2; /* 158 */
-constexpr int32_t RIGHT_X = INSET + CARD_W + space::md; /* 190 */
-constexpr int32_t VERDICT_Y = 300;
-constexpr int32_t CALL_Y = 336;
-constexpr int32_t CALL_H = 64;
-constexpr int32_t SOURCE_Y = 406;
+constexpr int32_t QUESTION_Y = CONTENT_Y;
+constexpr int32_t SOURCE_Y = QUESTION_Y + 28;
+constexpr int32_t CARD_Y = 156;
+constexpr int32_t CARD_H = 140;
+constexpr int32_t CARD_W = HALF_W;                      /* 158 */
+constexpr int32_t RIGHT_X = INSET + CARD_W + TOUCH_GAP; /* 190 */
+constexpr int32_t VERDICT_Y = 298;
+constexpr int32_t CALL_Y = PRIMARY_Y;
+constexpr int32_t CALL_H = PRIMARY_H;
 
 lv_obj_t *screen = nullptr;
 lv_obj_t *previous = nullptr;
 bool populated = false;
 
 /* While showing. */
-lv_obj_t *score = nullptr;
+HeaderView header;
 lv_obj_t *question = nullptr;
 struct CardView {
 	lv_obj_t *box = nullptr;
@@ -68,26 +70,6 @@ Game game;
 Deck incoming; /* the newest live list, for the next game */
 floor_rules::Dice dice;
 uint32_t rightAt = 0;
-bool bestLoaded = false;
-
-int loadBest()
-{
-	Preferences prefs;
-	prefs.begin(STORE, true);
-	const String saved = prefs.getString(BEST_KEY, "0");
-	prefs.end();
-	return atoi(saved.c_str());
-}
-
-void saveBest(int best)
-{
-	Preferences prefs;
-	prefs.begin(STORE, false);
-	char text[12];
-	snprintf(text, sizeof(text), "%d", best);
-	prefs.putString(BEST_KEY, text);
-	prefs.end();
-}
 
 /* The live list when one has landed, the snapshot otherwise. */
 void newGame()
@@ -139,9 +121,9 @@ void show()
 {
 	if (!populated) return;
 	char text[64];
-	snprintf(text, sizeof(text), "Streak %d    Best %d", game.streak(), game.best());
-	setTextIfChanged(score, text);
-	setTextColourIfChanged(score, game.newBest() ? colour::good : colour::ink_dim);
+	snprintf(text, sizeof(text), "Streak %d, best %d", game.streak(), game.best());
+	setHeader(header, "Floor Guess", text);
+	setTextColourIfChanged(header.subtitle, game.newBest() ? colour::good : colour::ink_dim);
 
 	const Game::Phase phase = game.phase();
 	if (phase == Game::Phase::NoDeck) {
@@ -202,9 +184,9 @@ void call(bool up)
 	if (game.phase() != Game::Phase::Guessing) return;
 	dice.stir(lv_tick_get());
 	const bool right = game.guess(up);
+	pulse_me::recordFloorAnswer(right, right ? (uint16_t)game.streak() : 0);
 	if (right) {
 		rightAt = lv_tick_get();
-		if (game.newBest()) saveBest(game.best());
 		pulse_audio::play(pulse_audio::Chirp::Win);
 	} else {
 		pulse_audio::play(pulse_audio::Chirp::Tumble);
@@ -259,10 +241,7 @@ lv_obj_t *callButton(int32_t x, int32_t w, const char *text, lv_event_cb_t cb, b
 {
 	lv_obj_t *label = nullptr;
 	lv_obj_t *b = makeButton(screen, x, CALL_Y, w, CALL_H, text, type::title(), &label);
-	if (loud) {
-		lv_obj_set_style_bg_color(b, hex(colour::accent), LV_PART_MAIN);
-		lv_obj_set_style_text_color(label, hex(colour::ground), LV_PART_MAIN);
-	}
+	if (loud) makeLoud(b, label);
 	lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
 	return b;
 }
@@ -271,19 +250,14 @@ void populate()
 {
 	if (populated) return;
 	populated = true;
-	lv_obj_t *back = makeButton(screen, INSET, 24, 84, 44, "Back", type::label());
-	lv_obj_add_event_cb(back, onBack, LV_EVENT_CLICKED, nullptr);
-	lv_obj_t *title = makeLabel(screen, type::title(), colour::ink, INSET + 84 + space::md, 30,
-	                            SAFE_W - 84 - space::md, LV_TEXT_ALIGN_RIGHT);
-	lv_label_set_text(title, "Floor Guess");
-	score = oneLine(type::label(), colour::ink_dim, INSET, SCORE_Y, SAFE_W, screen);
+	header = buildHeader(screen, "Back", "Floor Guess", onBack);
 	question = oneLine(type::body(), colour::ink, INSET, QUESTION_Y, SAFE_W, screen);
 	buildCard(0);
 	buildCard(1);
 	verdict = oneLine(type::heading(), colour::ink_dim, INSET, VERDICT_Y, SAFE_W, screen);
 	higher = callButton(INSET, CARD_W, "Higher", onHigher, true);
 	lower = callButton(RIGHT_X, CARD_W, "Lower", onLower, true);
-	again = callButton(INSET, SAFE_W, "Play again", onAgain, false);
+	again = callButton(INSET, SAFE_W, "Play again", onAgain, true);
 	source = oneLine(type::caption(), colour::ink_faint, INSET, SOURCE_Y, SAFE_W, screen);
 	show();
 }
@@ -292,7 +266,8 @@ void depopulate()
 {
 	if (!populated) return;
 	lv_obj_clean(screen);
-	score = question = verdict = higher = lower = again = source = nullptr;
+	header = HeaderView();
+	question = verdict = higher = lower = again = source = nullptr;
 	for (CardView &v : cards) v = CardView();
 	populated = false;
 }
@@ -312,15 +287,13 @@ void begin()
 	paintGround(screen);
 	lv_obj_add_event_cb(screen, onScreen, LV_EVENT_SCREEN_LOAD_START, nullptr);
 	lv_obj_add_event_cb(screen, onScreen, LV_EVENT_SCREEN_UNLOADED, nullptr);
+	attachBackSwipe(screen, onBack);
 }
 
 void open()
 {
 	if (screen == nullptr || active()) return;
-	if (!bestLoaded) {
-		game.setBest(loadBest());
-		bestLoaded = true;
-	}
+	game.setBest(pulse_me::stats().floorBest);
 	/* Every visit is a new game, on the newest deck. */
 	newGame();
 	previous = lv_screen_active();

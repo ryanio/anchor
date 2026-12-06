@@ -2,14 +2,13 @@
 
 #include "pulse_feed_view.h"
 
-// A local browser over feed snapshots. It owns its LVGL screen and copies every
-// string it retains; neither radio work nor parsing belongs in this layer.
+// Trending, in Market: the trending list and a page per token, live or from the
+// dated snapshot. It owns its LVGL screen and copies every string it retains;
+// neither radio work nor parsing belongs in this layer.
 namespace pulse_explore {
-using Action = void (*)();
-void begin(Action openWifi);
+void begin();
 void open();
 void close();
 bool active();
-void update(const pulse_feed_view::Trending &trending, const pulse_feed_view::Portfolio &portfolio,
-            uint32_t now);
+void update(const pulse_feed_view::Trending &trending, uint32_t now);
 }  // namespace pulse_explore

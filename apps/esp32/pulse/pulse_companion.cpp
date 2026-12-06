@@ -3,9 +3,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../../shell/places.h"
 #include "pulse_audio.h"
 #include "pulse_design.h"
 #include "pulse_face.h"
+#include "pulse_me.h"
 #include "pulse_settings.h"
 #include "pulse_ui.h"
 
@@ -18,25 +20,32 @@ using pulse_face::Pose;
 /* ------------------------------------------------------------------------------------ geometry -- */
 
 /*
- * The face fills the top two thirds of the panel and the words sit under it. On an AMOLED the black
- * around a face costs nothing, and the face is the one soft thing on the screen, which is most of
- * why a character reads well here. What the face looks like is `pulse_face`'s business; this file
- * decides what it feels and when it moves.
+ * Home, top to bottom: a status line (Wi-Fi on the left, the battery on the right), a band with the
+ * companion's face small beside your name and what it has to say, and the four places as a 2x2 grid
+ * of tiles in `shell::PLACES` order. The tiles are the only targets, 158x138 each, so every one is
+ * well over `TOUCH_MIN` and a thumb anywhere on the lower two thirds lands on one.
+ *
+ * The face is the same canvas `pulse_face` paints at 240x224, drawn stretched into 86x80. What the
+ * face looks like is `pulse_face`'s business; this file decides what it feels and when it moves.
  */
-constexpr int32_t FACE_X = (PANEL_W - pulse_face::CANVAS_W) / 2; /* 64 */
-constexpr int32_t FACE_Y = 70;
-constexpr int32_t BREATHE = 5; /* px the face rises and falls */
-constexpr int32_t BOUNCE = 22; /* px a tap lifts it */
-constexpr int32_t LOOK = 10;   /* px the eyes travel when looking around */
-
-constexpr int32_t HEAD_Y = 306;
-constexpr int32_t SUB_Y = 342;
-
-constexpr int32_t CORNER_BUTTON_Y = 24;
-constexpr int32_t CORNER_BUTTON_H = 44;
-constexpr int32_t EXPLORE_W = 108;
-constexpr int32_t SETTINGS_W = 52;
-constexpr int32_t SPIN_W = 84;
+constexpr int32_t STATUS_Y = 14;
+constexpr int32_t STATUS_X = INSET + space::lg; /* 40: clear of the rounded corner at this height */
+constexpr int32_t FACE_W = 86;
+constexpr int32_t FACE_H = 80;
+constexpr int32_t FACE_X = INSET + space::xs;
+constexpr int32_t FACE_Y = 54;
+constexpr int32_t WORDS_X = FACE_X + FACE_W + space::md;     /* 122 */
+constexpr int32_t WORDS_W = PANEL_W - INSET - WORDS_X;       /* 226 */
+constexpr int32_t NAME_Y = FACE_Y + 2;
+constexpr int32_t HEAD_Y = NAME_Y + 30;
+constexpr int32_t SUB_Y = HEAD_Y + 24;
+constexpr int32_t TILES_Y = 140;
+constexpr int32_t TILE_H = (CONTENT_BOTTOM - TILES_Y - TOUCH_GAP) / 2; /* 138 */
+constexpr int32_t BREATHE = 2; /* px the face rises and falls */
+constexpr int32_t BOUNCE = 10; /* px a tap or a shake lifts it */
+constexpr int32_t LOOK = 10;   /* px the eyes travel when looking around, on the full-size canvas */
+/* How long each thing the companion says stays before the next. */
+constexpr uint32_t LINE_MS = 7000;
 
 /* --------------------------------------------------------------------------------------- state -- */
 
@@ -47,15 +56,14 @@ lv_obj_t *face = nullptr;
 lv_obj_t *thought = nullptr; /* "z" while asleep, "?" while lost */
 lv_obj_t *head = nullptr;
 lv_obj_t *sub = nullptr;
+lv_obj_t *nameLabel = nullptr;
+lv_obj_t *wifiLabel = nullptr;
 lv_timer_t *blinker = nullptr;
 lv_timer_t *hopper = nullptr;
 lv_timer_t *delight = nullptr;
+lv_timer_t *talker = nullptr;
 
-Action exploreAction = nullptr;
-Action wifiAction = nullptr;
-Action fidgetAction = nullptr;
-Action partyAction = nullptr;
-Action guessAction = nullptr;
+PlaceAction placeAction = nullptr;
 
 pulse_face::Style style = pulse_face::Style::Halo;
 Pose pose;
@@ -109,8 +117,9 @@ void place()
 
 void placeWords()
 {
-	if (head != nullptr) lv_obj_set_pos(head, INSET + driftX, HEAD_Y + driftY);
-	if (sub != nullptr) lv_obj_set_pos(sub, INSET + driftX, SUB_Y + driftY);
+	if (nameLabel != nullptr) lv_obj_set_pos(nameLabel, WORDS_X + driftX, NAME_Y + driftY);
+	if (head != nullptr) lv_obj_set_pos(head, WORDS_X + driftX, HEAD_Y + driftY);
+	if (sub != nullptr) lv_obj_set_pos(sub, WORDS_X + driftX, SUB_Y + driftY);
 }
 
 /* Every mood that the eyes can close in blinks; a blink runs the pose's `blink` up and back. */
@@ -215,7 +224,7 @@ void thinking(const char *glyph)
 	lv_anim_init(&rise);
 	lv_anim_set_var(&rise, thought);
 	lv_anim_set_exec_cb(&rise, [](void *obj, int32_t y) { lv_obj_set_y((lv_obj_t *)obj, y); });
-	lv_anim_set_values(&rise, FACE_Y + 20, FACE_Y - 20);
+	lv_anim_set_values(&rise, FACE_Y + 10, FACE_Y - 10);
 	lv_anim_set_duration(&rise, 2200);
 	lv_anim_set_repeat_count(&rise, LV_ANIM_REPEAT_INFINITE);
 	lv_anim_start(&rise);
@@ -257,6 +266,12 @@ void say()
 	/* Every feed refresh lands here, twice a second, mostly with the same words. */
 	setTextIfChanged(head, text);
 	setTextIfChanged(sub, second);
+	setTextIfChanged(nameLabel, pulse_me::name());
+	const Inputs &in = stored.inputs;
+	setTextIfChanged(wifiLabel, in.online ? LV_SYMBOL_WIFI "  Online"
+	                            : in.wifiConfigured ? LV_SYMBOL_WIFI "  " "Offline"
+	                                                : LV_SYMBOL_WIFI "  No Wi-Fi");
+	setTextColourIfChanged(wifiLabel, in.online ? colour::good : colour::ink_dim);
 }
 
 /* -------------------------------------------------------------------------------------- touches -- */
@@ -298,20 +313,12 @@ void hop(int32_t height)
 	lv_anim_start(&anim);
 }
 
-void onTap(lv_event_t *)
+/* The companion moves on to its next line on its own, so the band never goes stale. */
+void onTalk(lv_timer_t *)
 {
-	/* With games to offer, a tap steps through the invitations instead; the glass around the face
-	 * still opens Wi-Fi setup (`pulse_wifi::attachOpenGesture`). */
-	if (!stored.inputs.wifiConfigured && !detail::playing(stored.inputs) && wifiAction != nullptr) {
-		wifiAction();
-		return;
-	}
-	reacting = false;
+	if (!showing() || reacting) return;
 	lineIndex++;
 	say();
-	delightFor(Mood::Happy, 900);
-	hop(BOUNCE);
-	pulse_audio::play(pulse_audio::Chirp::Tap);
 }
 
 /* A happy companion hops now and then without being asked. */
@@ -320,42 +327,20 @@ void onHop(lv_timer_t *)
 	if (showing() && drawn == Mood::Happy && delight == nullptr) hop(BOUNCE / 2);
 }
 
-void onExplore(lv_event_t *)
+void onPlace(lv_event_t *event)
 {
-	if (exploreAction != nullptr) exploreAction();
-}
-
-void onSettings(lv_event_t *)
-{
-	pulse_settings::openSettings();
-}
-
-void onFidget(lv_event_t *)
-{
-	if (fidgetAction != nullptr) fidgetAction();
-}
-
-void onParty(lv_event_t *)
-{
-	if (partyAction != nullptr) partyAction();
-}
-
-void onGuess(lv_event_t *)
-{
-	if (guessAction != nullptr) guessAction();
+	const shell::Place where = (shell::Place)(uintptr_t)lv_event_get_user_data(event);
+	pulse_audio::play(pulse_audio::Chirp::Tap);
+	if (placeAction != nullptr) placeAction(where);
 }
 
 }  // namespace
 
 /* ---------------------------------------------------------------------------------------- build -- */
 
-void begin(Action openExplore, Action openWifi, Action openFidget, Action openParty, Action openGuess)
+void begin(PlaceAction openPlace)
 {
-	guessAction = openGuess;
-	exploreAction = openExplore;
-	wifiAction = openWifi;
-	fidgetAction = openFidget;
-	partyAction = openParty;
+	placeAction = openPlace;
 }
 
 namespace {
@@ -367,7 +352,7 @@ namespace {
  * scan. Built at boot, the companion made that scan run out of pool, and LVGL wrote through a null
  * pointer. Built once and kept, it did the same whenever Wi-Fi was opened from it. So its children
  * are created when the screen starts loading and deleted when another screen replaces it. The screen
- * object itself stays, so Explore and Wi-Fi can still return to it. The face's pixels are in PSRAM
+ * object itself stays, so every place can still return to it. The face's pixels are in PSRAM
  * and go with the canvas.
  */
 void depopulate()
@@ -381,7 +366,7 @@ void depopulate()
 		delight = nullptr;
 	}
 	lv_obj_clean(stage);
-	face = thought = head = sub = nullptr;
+	face = thought = head = sub = nameLabel = wifiLabel = nullptr;
 	populated = false;
 	reacting = false;
 }
@@ -406,8 +391,7 @@ void build()
 	lv_obj_add_event_cb(screen, onScreen, LV_EVENT_SCREEN_LOAD_START, nullptr);
 	lv_obj_add_event_cb(screen, onScreen, LV_EVENT_SCREEN_UNLOADED, nullptr);
 
-	/* The stage holds what is built per visit. It is clickable so a tap or hold on empty glass lands
-	 * on it, which is where `pulse_wifi::attachOpenGesture` listens, as it does on the ambient screen. */
+	/* The stage holds what is built per visit. */
 	stage = lv_obj_create(screen);
 	lv_obj_remove_flag(stage, LV_OBJ_FLAG_SCROLLABLE);
 	lv_obj_set_style_border_width(stage, 0, LV_PART_MAIN);
@@ -417,16 +401,18 @@ void build()
 	lv_obj_set_size(stage, PANEL_W, PANEL_H);
 	lv_obj_set_style_bg_opa(stage, LV_OPA_TRANSP, LV_PART_MAIN);
 	lv_obj_set_style_radius(stage, 0, LV_PART_MAIN);
-	lv_obj_add_flag(stage, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_remove_flag(stage, LV_OBJ_FLAG_CLICKABLE);
 
-	/* The battery chip stays for the whole life of the screen, because it carries the hold that
-	 * switches the unit off, and that gesture must exist on whatever screen is home. */
-	constexpr int32_t BATTERY_X = PANEL_W - space::md - space::lg - BATTERY_W;
-	constexpr int32_t BATTERY_Y = PANEL_H - INSET - BATTERY_H;
+	/* The battery, right of the status line, for the whole life of the screen. It still answers the
+	 * long hold that asks to power off, as it always has, but Settings, About, Power off is the way a
+	 * person is shown. */
+	constexpr int32_t BATTERY_X = PANEL_W - STATUS_X - BATTERY_W;
+	constexpr int32_t BATTERY_Y = STATUS_Y - 6;
 	pulse_ui::addBatteryChip(screen, BATTERY_X, BATTERY_Y);
 
 	blinker = lv_timer_create(blink, 3900, nullptr);
 	hopper = lv_timer_create(onHop, 4700, nullptr);
+	talker = lv_timer_create(onTalk, LINE_MS, nullptr);
 }
 
 void populate()
@@ -435,53 +421,39 @@ void populate()
 	populated = true;
 	style = pulse_settings::face();
 
+	wifiLabel = makeLabel(stage, type::label(), colour::ink_dim, STATUS_X, STATUS_Y, 150, LV_TEXT_ALIGN_LEFT);
+	lv_label_set_text(wifiLabel, "");
+
 	face = pulse_face::makeCanvas(stage);
 	if (face != nullptr) {
+		lv_obj_set_size(face, FACE_W, FACE_H);
+		lv_image_set_inner_align(face, LV_IMAGE_ALIGN_STRETCH);
 		lv_obj_set_pos(face, FACE_X, FACE_Y);
-		lv_obj_add_flag(face, LV_OBJ_FLAG_CLICKABLE);
-		lv_obj_add_event_cb(face, onTap, LV_EVENT_CLICKED, nullptr);
+		lv_obj_remove_flag(face, LV_OBJ_FLAG_CLICKABLE);
 	}
 
 	thought = lv_label_create(stage);
-	lv_obj_set_style_text_font(thought, type::title(), LV_PART_MAIN);
+	lv_obj_set_style_text_font(thought, type::label(), LV_PART_MAIN);
 	lv_obj_set_style_text_color(thought, hex(colour::ink_dim), LV_PART_MAIN);
-	lv_obj_set_pos(thought, FACE_X + pulse_face::CANVAS_W - 34, FACE_Y);
+	lv_obj_set_pos(thought, FACE_X + FACE_W - 12, FACE_Y);
 	lv_obj_add_flag(thought, LV_OBJ_FLAG_HIDDEN);
 
-	head = makeLabel(stage, type::heading(), colour::ink, INSET, HEAD_Y, SAFE_W,
-	                 LV_TEXT_ALIGN_CENTER);
-	sub = makeLabel(stage, type::body(), colour::ink_dim, INSET, SUB_Y, SAFE_W,
-	                LV_TEXT_ALIGN_CENTER);
+	nameLabel = makeLabel(stage, type::heading(), colour::ink, WORDS_X, NAME_Y, WORDS_W, LV_TEXT_ALIGN_LEFT);
+	head = makeLabel(stage, type::label(), colour::ink, WORDS_X, HEAD_Y, WORDS_W, LV_TEXT_ALIGN_LEFT);
+	sub = makeLabel(stage, type::caption(), colour::ink_dim, WORDS_X, SUB_Y, WORDS_W, LV_TEXT_ALIGN_LEFT);
+	lv_label_set_long_mode(nameLabel, LV_LABEL_LONG_DOT);
 	lv_label_set_long_mode(head, LV_LABEL_LONG_DOT);
 	lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
 	placeWords();
 
-	lv_obj_t *explore = makeButton(stage, PANEL_W - INSET - EXPLORE_W, CORNER_BUTTON_Y, EXPLORE_W,
-	                               CORNER_BUTTON_H, "Explore", type::label());
-	lv_obj_add_event_cb(explore, onExplore, LV_EVENT_CLICKED, nullptr);
-	lv_obj_t *settings = makeButton(stage, INSET, CORNER_BUTTON_Y, SETTINGS_W, CORNER_BUTTON_H,
-	                                LV_SYMBOL_SETTINGS, type::label());
-	lv_obj_add_event_cb(settings, onSettings, LV_EVENT_CLICKED, nullptr);
-	/* Floor Guess sits beside Explore, top right: the bottom row is Spin, Party and the battery. */
-	if (guessAction != nullptr) {
-		constexpr int32_t GUESS_W = 92;
-		lv_obj_t *guess = makeButton(stage, PANEL_W - INSET - EXPLORE_W - space::sm - GUESS_W, CORNER_BUTTON_Y,
-		                             GUESS_W, CORNER_BUTTON_H, "Guess", type::label());
-		lv_obj_add_event_cb(guess, onGuess, LV_EVENT_CLICKED, nullptr);
-	}
-	/* The fidget wheel, bottom left, mirroring the battery chip bottom right. */
-	if (fidgetAction != nullptr) {
-		lv_obj_t *spin = makeButton(stage, space::md + space::lg, PANEL_H - INSET - BATTERY_H, SPIN_W,
-		                            BATTERY_H, "Spin", type::label());
-		lv_obj_add_event_cb(spin, onFidget, LV_EVENT_CLICKED, nullptr);
-	}
-	/* Party, bottom centre, in the gap between Spin and the battery chip. */
-	if (partyAction != nullptr) {
-		constexpr int32_t PARTY_W = 76;
-		constexpr int32_t PARTY_X = space::md + space::lg + SPIN_W + 6;
-		lv_obj_t *party = makeButton(stage, PARTY_X, PANEL_H - INSET - BATTERY_H, PARTY_W, BATTERY_H,
-		                             "Party", type::label());
-		lv_obj_add_event_cb(party, onParty, LV_EVENT_CLICKED, nullptr);
+	/* The four places, in the order both handhelds show them. */
+	static const Icon ICONS[shell::PLACE_COUNT] = {Icon::Play, Icon::Market, Icon::Me, Icon::Settings};
+	for (uint8_t i = 0; i < shell::PLACE_COUNT; i++) {
+		const shell::PlaceInfo &info = shell::PLACES[i];
+		const int32_t x = INSET + (i % 2) * (HALF_W + TOUCH_GAP);
+		const int32_t y = TILES_Y + (i / 2) * (TILE_H + TOUCH_GAP);
+		makeTile(stage, x, y, HALF_W, TILE_H, ICONS[i], nullptr, info.name, nullptr, onPlace,
+		         (void *)(uintptr_t)info.place);
 	}
 
 	/* Breathing, forever, eased at both ends so it never looks like a stutter. */

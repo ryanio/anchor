@@ -6,7 +6,7 @@
 /*
  * Party: Higher or Lower for a table of units, over ESP-NOW, on the big screen.
  *
- * Opened from the companion's Party button. It lists rooms in range and offers to host one; a host's
+ * Opened from Play. It offers to join a room in range or host one; a host's
  * panel is the natural scoreboard, but any unit can host and every unit plays. Each round shows two
  * tokens from the dated deck and one question, and a tap on a card is the answer.
  *
@@ -14,10 +14,10 @@
  * a desktop by `apps/party/host/party_test.cpp`. This file draws `RoomView` and turns taps into
  * `answer`, `join` and `start`; `pulse_party_radio.cpp` is the ESP-NOW underneath.
  *
- * Practice, beside Host on the menu, seats this unit as host of a room of three computer players
+ * Practice, beside Join on the menu, seats this unit as host of a room of three computer players
  * (`party_radio::setPractice`), for one person with no other unit and no network.
  *
- * Lifecycle as `pulse_example.h` describes: one empty screen object for the life of the unit, its
+ * Lifecycle: one empty screen object for the life of the unit, its
  * children built on load and deleted on unload. While it is open the radio belongs to the party:
  * `pulse.ino` stops ticking Wi-Fi and the feed for as long as `holdsRadio()` holds.
  */
