@@ -41,6 +41,11 @@ bool ready();
 /* Queue a chirp. Never blocks; a chirp queued while three are waiting is dropped. */
 void play(Chirp chirp);
 
+/* The speaker's volume, 0-100 on the driver's scale. 0 is silent: nothing is queued and the
+ * amplifier stays off. Settings' Sound tile chooses between off, quiet and the default 60. */
+void setVolume(uint8_t percent);
+uint8_t volume();
+
 /* For the boot banner. */
 const char *describe();
 

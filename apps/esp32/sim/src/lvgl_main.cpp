@@ -26,6 +26,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cctype>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -39,13 +40,16 @@
 #include "sim_touch.h"
 
 #include "lvgl.h"
+#include "src/misc/lv_event_private.h"
 #include "src/widgets/buttonmatrix/lv_buttonmatrix_private.h"
 
+#include "../../../shell/places.h"
 #include "pulse_companion.h"
-#include "pulse_example.h"
+#include "pulse_design.h"
 #include "pulse_fidget.h"
 #include "pulse_party.h"
 #include "pulse_floor.h"
+#include "pulse_places.h"
 
 namespace party_radio {
 void simScene(const char *name);
@@ -102,6 +106,8 @@ uint32_t quit_after_ms = 0;
 bool quiet = false;
 /* Report drawing past the rounded corners without failing, for surveying a layout. */
 bool allow_corners = false;
+/* Report targets under the touch grid's rules without failing. */
+bool allow_small_targets = false;
 int shot_index = 0;
 
 /*
@@ -351,6 +357,110 @@ void offGlass(lv_obj_t *obj, lv_area_t viewport, std::vector<std::string> &found
   }
 }
 
+/*
+ * Every tap target on the final screen follows the touch grid (`pulse_design.h`).
+ *
+ * A target is a visible object that takes a tap: clickable, with a callback for a press or a click.
+ * Each must be at least `TOUCH_MIN` square, except Back (`BACK_FLAG`) and a header action
+ * (`HEADER_FLAG`), which are `BACK_W` x `BACK_H`.
+ * A screen holds at most `TOUCH_MAX_TARGETS` besides Back, with a scrolling list counted once
+ * however many rows it holds, and targets that do not overlap stand `TOUCH_GAP` apart. The keypad
+ * (a button matrix) and the text field are exempt; the keypad's keys are as big as the glass allows,
+ * and docs/devices-esp32.md says so.
+ */
+struct Target {
+  lv_obj_t *obj;
+  lv_area_t area;
+  lv_area_t seen; /* the part not clipped away, which is what a neighbour's gap is measured to */
+  bool back;
+  bool header; /* Back or a header action: held to the header's height */
+  lv_obj_t *list; /* the scrolling list it is a row of, or null */
+};
+
+bool takesTaps(lv_obj_t *obj) {
+  if (!lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE)) return false;
+  const uint32_t n = lv_obj_get_event_count(obj);
+  for (uint32_t i = 0; i < n; i++) {
+    lv_event_dsc_t *dsc = lv_obj_get_event_dsc(obj, i);
+    if (dsc == nullptr) continue;
+    const lv_event_code_t code = (lv_event_code_t)(dsc->filter & ~LV_EVENT_PREPROCESS);
+    if (code == LV_EVENT_CLICKED || code == LV_EVENT_SHORT_CLICKED || code == LV_EVENT_PRESSED ||
+        code == LV_EVENT_ALL) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void collectTargets(lv_obj_t *obj, lv_area_t viewport, lv_obj_t *list, std::vector<Target> &out) {
+  if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) return;
+  lv_area_t area;
+  lv_obj_get_coords(obj, &area);
+  lv_area_t seen = area;
+  if (!clip(seen, viewport)) return;
+  if (lv_obj_check_type(obj, &lv_buttonmatrix_class) || lv_obj_check_type(obj, &lv_textarea_class)) return;
+  const bool full = lv_area_get_width(&area) >= 360 && lv_area_get_height(&area) >= 440;
+  if (!full && takesTaps(obj)) {
+    const bool back = lv_obj_has_flag(obj, pulse_design::BACK_FLAG);
+    out.push_back(Target{obj, area, seen, back, back || lv_obj_has_flag(obj, pulse_design::HEADER_FLAG), list});
+  }
+  const bool scrolls = !full && lv_obj_has_flag(obj, LV_OBJ_FLAG_SCROLLABLE) &&
+                       lv_obj_get_scroll_dir(obj) != LV_DIR_NONE && lv_obj_get_child_count(obj) > 1;
+  for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
+    collectTargets(lv_obj_get_child(obj, i), seen, scrolls ? obj : list, out);
+  }
+}
+
+bool nests(const lv_area_t &a, const lv_area_t &b) {
+  return a.x1 <= b.x1 && a.y1 <= b.y1 && a.x2 >= b.x2 && a.y2 >= b.y2;
+}
+
+void checkTargets(lv_obj_t *active, lv_obj_t *overlay, lv_area_t viewport, std::vector<std::string> &found) {
+  std::vector<Target> targets;
+  collectTargets(overlay, viewport, nullptr, targets);
+  /* A confirmation on the top layer is modal: only its targets can be reached. */
+  if (targets.empty()) collectTargets(active, viewport, nullptr, targets);
+  char line[200];
+  std::vector<lv_obj_t *> counted;
+  for (const Target &t : targets) {
+    const int32_t w = lv_area_get_width(&t.area);
+    const int32_t h = lv_area_get_height(&t.area);
+    const int32_t min_w = t.header ? pulse_design::BACK_W : pulse_design::TOUCH_MIN;
+    const int32_t min_h = t.header ? pulse_design::BACK_H : pulse_design::TOUCH_MIN;
+    printf("  target %s(%d,%d) %dx%d\n", t.back ? "back " : "", (int)t.area.x1, (int)t.area.y1, (int)w, (int)h);
+    if (w < min_w || h < min_h) {
+      snprintf(line, sizeof(line), "%s at (%d,%d) is %dx%d, under %dx%d", t.back ? "Back" : "target",
+               (int)t.area.x1, (int)t.area.y1, (int)w, (int)h, (int)min_w, (int)min_h);
+      found.emplace_back(line);
+    }
+    if (t.back) continue;
+    lv_obj_t *unit = t.list != nullptr ? t.list : t.obj;
+    bool seen = false;
+    for (lv_obj_t *c : counted) seen = seen || c == unit;
+    if (!seen) counted.push_back(unit);
+  }
+  if (counted.size() > (size_t)pulse_design::TOUCH_MAX_TARGETS) {
+    snprintf(line, sizeof(line), "%u targets besides Back, more than %d", (unsigned)counted.size(),
+             (int)pulse_design::TOUCH_MAX_TARGETS);
+    found.emplace_back(line);
+  }
+  for (size_t i = 0; i < targets.size(); i++) {
+    for (size_t j = i + 1; j < targets.size(); j++) {
+      const lv_area_t &a = targets[i].seen;
+      const lv_area_t &b = targets[j].seen;
+      if (nests(a, b) || nests(b, a)) continue;
+      const int32_t dx = a.x2 < b.x1 ? b.x1 - a.x2 - 1 : (b.x2 < a.x1 ? a.x1 - b.x2 - 1 : -1);
+      const int32_t dy = a.y2 < b.y1 ? b.y1 - a.y2 - 1 : (b.y2 < a.y1 ? a.y1 - b.y2 - 1 : -1);
+      const int32_t gap = dx > dy ? dx : dy;
+      if (gap < pulse_design::TOUCH_GAP) {
+        snprintf(line, sizeof(line), "targets at (%d,%d) and (%d,%d) are %d px apart, under %d", (int)a.x1,
+                 (int)a.y1, (int)b.x1, (int)b.y1, (int)gap, (int)pulse_design::TOUCH_GAP);
+        found.emplace_back(line);
+      }
+    }
+  }
+}
+
 void describe() {
   Arduino_CO5300 *panel = simPanel();
   printf("  panel %dx%d  brightness %u/255%s%s\n", (int)panel->simWidth(), (int)panel->simHeight(),
@@ -552,8 +662,8 @@ void usage() {
       "  --join-fail         every join fails, whatever was typed\n"
       "  --open-wifi         open Wi-Fi setup immediately, as the hold gesture would\n"
       "  --companion         open the companion screen after setup\n"
-      "  --fidget            open the fidget wheel after setup\n"
-      "  --example           open the template screen (pulse_example) after setup\n"
+      "  --fidget            open Spin, the wheel, after setup\n"
+      "  --place NAME        open a place after setup: play, market, me or settings\n"
       "  --party SCENE       open Party after setup with computer players: host, join or hostleft\n"
       "  --guess             open Floor Guess after setup\n"
       "  --drag X,Y,X2,Y2[,MS]  a finger that moves in a straight line, then lifts\n"
@@ -564,6 +674,7 @@ void usage() {
       "  --codec             an ES8311 answers at 0x18, so the chirp path configures it\n"
       "  --expect-panel on|off  fail unless the panel ends awake or asleep\n"
       "  --allow-corners     report drawing past the rounded corners without failing\n"
+      "  --allow-small-targets  report targets under the touch grid's rules without failing\n"
       "  --no-psram          refuse the SPIRAM allocation, to exercise the smaller draw buffer\n"
       "  --quiet             do not print the boot banner\n"
       "  --then-feed NAME    switch feed fixture as the next scripted step\n"
@@ -589,7 +700,7 @@ int main(int argc, char **argv) {
   bool open_fidget = false;
   bool open_party = false;
   bool open_guess = false;
-  bool open_example = false;
+  const char *open_place = nullptr;
   std::string expected_panel;
 
   for (int i = 1; i < argc; i++) {
@@ -645,8 +756,8 @@ int main(int argc, char **argv) {
       open_guess = true;
     } else if (strcmp(arg, "--fidget") == 0) {
       open_fidget = true;
-    } else if (strcmp(arg, "--example") == 0) {
-      open_example = true;
+    } else if (strcmp(arg, "--place") == 0 && more) {
+      open_place = argv[++i];
     } else if (strcmp(arg, "--expect-panel") == 0 && more) {
       expected_panel = argv[++i];
     } else if (strcmp(arg, "--then-feed") == 0 && more) {
@@ -682,6 +793,8 @@ int main(int argc, char **argv) {
       expect_steady_drag = true;
     } else if (strcmp(arg, "--allow-corners") == 0) {
       allow_corners = true;
+    } else if (strcmp(arg, "--allow-small-targets") == 0) {
+      allow_small_targets = true;
     } else if (strcmp(arg, "--companion") == 0) {
       open_companion = true;
     } else if (strcmp(arg, "--settings") == 0) {
@@ -765,7 +878,22 @@ int main(int argc, char **argv) {
   if (open_settings) pulse_settings::openSettings();
   if (open_faces) pulse_settings::openFacePicker(true);
   if (open_fidget) pulse_fidget::open();
-  if (open_example) pulse_example::open();
+  if (open_place != nullptr) {
+    bool known = false;
+    for (uint8_t i = 0; i < shell::PLACE_COUNT; i++) {
+      char lower[24];
+      snprintf(lower, sizeof(lower), "%s", shell::PLACES[i].name);
+      for (char *c = lower; *c; c++) *c = (char)tolower((unsigned char)*c);
+      if (strcmp(lower, open_place) == 0) {
+        pulse_places::open(shell::PLACES[i].place);
+        known = true;
+      }
+    }
+    if (!known) {
+      printf("sim: unknown place %s\n", open_place);
+      return 2;
+    }
+  }
   if (open_party) pulse_party::open();
   if (open_guess) pulse_floor::open();
   if (power_wired) printf("sim: %s\n", pulse_power::describe());
@@ -915,6 +1043,12 @@ int main(int argc, char **argv) {
       fprintf(stderr, "sim: drawn past the rounded corner (radius %d): %s\n", CORNER_R, item.c_str());
     }
     if (!found.empty() && !allow_corners) return 1;
+  }
+  {
+    std::vector<std::string> found;
+    checkTargets(active, overlay, viewport, found);
+    for (const auto &item : found) fprintf(stderr, "sim: touch grid: %s\n", item.c_str());
+    if (!found.empty() && !allow_small_targets) return 1;
   }
   for (const auto &expected : expectedVisible) {
     if (!visibleText(active, expected, viewport) && !visibleText(overlay, expected, viewport)) {

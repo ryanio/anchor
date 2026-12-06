@@ -18,13 +18,7 @@ struct Row {
 	/* From the dated snapshot rather than a live list: labelled as such wherever it is shown. */
 	bool snapshot = false;
 };
-enum class Page { List, Token, Portfolio };
-/* Under a two-line subtitle, and under the portfolio's one-line one. Both lists end at 360, above
- * the action row. */
-constexpr int32_t LIST_Y = 112;
-constexpr int32_t LIST_H = 248;
-constexpr int32_t LIST_Y_TALL = 88;
-constexpr int32_t LIST_H_TALL = 272;
+enum class Page { List, Token };
 Page page = Page::List;
 Row rows[CAPACITY], selected, pressed;
 size_t count = 0;
@@ -33,17 +27,13 @@ uint32_t selectedAge = 0, selectedAt = 0, nowMs = 0;
 uint32_t listAge = 0, listAt = 0, pressedAge = 0, pressedAt = 0;
 pulse_feed_view::Status listState = pulse_feed_view::Status::Joining;
 uint16_t visibleRows = 0;
-char listStatus[96]{}, portfolioStatus[96]{};
-char portfolioTotal[24]{}, portfolioNfts[24]{}, portfolioChange[16]{}, coverage[40]{};
-bool portfolioPositive = false, portfolioPartial = false, portfolioHave = false;
-pulse_feed_view::Status portfolioState = pulse_feed_view::Status::Joining;
+char listStatus[96]{};
 bool listSnapshot = false;
 lv_obj_t *screen = nullptr, *previous = nullptr;
 ChooserView chooser;
 /* Each row is two labels: a large one for the thing being read and a small one that says what it is.
  * One 20 px label per row was reported from the physical unit as far too small to read. */
 lv_obj_t *rowButtons[CAPACITY]{}, *rowTop[CAPACITY]{}, *rowBottom[CAPACITY]{};
-Action wifi = nullptr;
 
 template <size_t N>
 void copy(char (&out)[N], const char *text)
@@ -90,37 +80,11 @@ void describe(char *out, size_t size, pulse_feed_view::Status status, const char
 	}
 }
 
-/* Why there is no live list, then whose day these rows are, one per line of the two-line subtitle:
- * "No Wi-Fi" over "Snapshot Dec 5, not live". */
+/* Why there is no live list, then whose day these rows are, on the one subtitle line:
+ * "No Wi-Fi | Snapshot Dec 5". */
 void describeSnapshot(char *out, size_t size, pulse_feed_view::Status status)
 {
-	snprintf(out, size, "%s\nSnapshot %s, not live", pulse_feed_view::offlineWhy(status),
-	         pulse_offline::snapshotDay());
-}
-
-/* The portfolio has no snapshot: it is somebody's wallets, today, or nothing. So the page says what
- * it needs, plainly, and points at what works without it. */
-void portfolioEmpty(pulse_feed_view::Status status, const char **big, const char **small)
-{
-	switch (status) {
-		case pulse_feed_view::Status::Disabled:
-			*big = "Needs an OpenSea key";
-			*small = "This unit has none. Floor Guess, Spin and Party all work offline.";
-			return;
-		case pulse_feed_view::Status::NoWallets:
-			*big = "No wallets yet";
-			*small = "Add one in Settings, Wallets.";
-			return;
-		case pulse_feed_view::Status::Fetching:
-		case pulse_feed_view::Status::Online:
-			*big = "Reading wallets";
-			*small = "Asking OpenSea about each address.";
-			return;
-		default:
-			*big = "Needs Wi-Fi";
-			*small = "No live portfolio offline. Floor Guess, Spin and Party still work.";
-			return;
-	}
+	snprintf(out, size, "%s | Snapshot %s", pulse_feed_view::offlineWhy(status), pulse_offline::snapshotDay());
 }
 
 struct Row2 {
@@ -186,13 +150,8 @@ void render()
 	visibleRows = 0;
 	char text[112];
 	char detail[112];
-	/* The portfolio's subtitle is one line where the others can wrap to two, so its list starts
-	 * higher, which is what lets the hero total and both figures under it fit without a scroll. */
-	const bool tall = page == Page::Portfolio;
-	lv_obj_set_y(chooser.list, tall ? LIST_Y_TALL : LIST_Y);
-	lv_obj_set_height(chooser.list, tall ? LIST_H_TALL : LIST_H);
 	if (page == Page::List) {
-		setTextIfChanged(chooser.title, "Explore");
+		setHeader(chooser.header, "Trending", "");
 		setTextIfChanged(chooser.subtitle, listStatus);
 		for (size_t i = 0; i < count; ++i) {
 			// Bound every array field explicitly, including under GCC's fortified snprintf checks.
@@ -215,13 +174,13 @@ void render()
 		if (count == 0) {
 			Row2 row;
 			row.big = "No tokens yet";
-			row.small = "Use Wi-Fi to connect or change networks.";
+			row.small = "Settings, then Wi-Fi, to get a live list.";
 			row.bigTone = Tone::Quiet;
 			row.bigFont = type::heading();
 			line(0, row);
 		}
 	} else if (page == Page::Token) {
-		setTextIfChanged(chooser.title, selected.symbol);
+		setHeader(chooser.header, selected.symbol, strcmp(selected.name, selected.symbol) == 0 ? "" : selected.name);
 		char age[24];
 		const uint64_t elapsed = (uint64_t)selectedAge + (uint32_t)(nowMs - selectedAt);
 		pulse_feed_view::formatAge(elapsed > UINT32_MAX ? UINT32_MAX : (uint32_t)elapsed, age,
@@ -281,39 +240,6 @@ void render()
 			gone.bigFont = type::heading();
 			line(5, gone);
 		}
-	} else if (!portfolioHave) {
-		setTextIfChanged(chooser.title, "Portfolio");
-		setTextIfChanged(chooser.subtitle, "Not live right now");
-		Row2 empty;
-		portfolioEmpty(portfolioState, &empty.big, &empty.small);
-		empty.bigFont = type::heading();
-		empty.bigTone = Tone::Warn;
-		line(0, empty);
-	} else {
-		setTextIfChanged(chooser.title, "Portfolio");
-		setTextIfChanged(chooser.subtitle, portfolioStatus);
-		snprintf(text, sizeof(text), "Total | %s", coverage);
-		Row2 total;
-		total.big = portfolioTotal;
-		total.small = text;
-		total.bigFont = type::hero();
-		total.bigTone = portfolioPartial ? Tone::Warn : Tone::Ink;
-		total.smallTone = portfolioPartial ? Tone::Warn : Tone::Quiet;
-		total.smallFirst = true;
-		line(0, total);
-		Row2 change;
-		change.big = portfolioChange;
-		change.small = "24h change";
-		change.bigTone = changeTone(portfolioChange, portfolioPositive);
-		change.smallFirst = true;
-		change.bigFont = type::heading();
-		line(1, change);
-		Row2 nfts;
-		nfts.big = portfolioNfts;
-		nfts.small = "NFT value";
-		nfts.smallFirst = true;
-		nfts.bigFont = type::heading();
-		line(2, nfts);
 	}
 	for (size_t i = 0; i < CAPACITY; ++i) {
 		if ((visibleRows & (1u << i)) == 0) showIfChanged(rowButtons[i], false);
@@ -358,36 +284,21 @@ void onBack(lv_event_t *)
 		render();
 	}
 }
-void onWifi(lv_event_t *)
-{
-	if (wifi != nullptr) {
-		wifi();
-	}
-}
-void onPortfolio(lv_event_t *)
-{
-	page = Page::Portfolio;
-	lv_obj_scroll_to_y(chooser.list, 0, LV_ANIM_OFF);
-	render();
-}
 }  // namespace
 
-void begin(Action openWifi)
+void begin()
 {
-	wifi = openWifi;
 	screen = lv_obj_create(nullptr);
 	paintGround(screen);
-	chooser = buildChooser(screen, "Explore", "Back", "Portfolio", "Wi-Fi");
-	// Two lines for connection state or a specific failure, without truncating it.
-	lv_label_set_long_mode(chooser.subtitle, LV_LABEL_LONG_WRAP);
-	lv_obj_set_y(chooser.list, LIST_Y);
-	lv_obj_set_height(chooser.list, LIST_H);
+	chooser = buildChooser(screen, "Back", "Trending", onBack);
+	attachBackSwipe(screen, onBack);
 	for (size_t i = 0; i < CAPACITY; ++i) {
 		rowButtons[i] = lv_button_create(chooser.list);
 		styleChooserRow(rowButtons[i]);
 		lv_obj_set_width(rowButtons[i], LV_PCT(100));
 		lv_obj_set_height(rowButtons[i], LV_SIZE_CONTENT);
 		lv_obj_set_flex_flow(rowButtons[i], LV_FLEX_FLOW_COLUMN);
+		lv_obj_set_flex_align(rowButtons[i], LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 		lv_obj_set_style_pad_row(rowButtons[i], space::xs, LV_PART_MAIN);
 		lv_obj_t **labels[2] = {&rowTop[i], &rowBottom[i]};
 		for (lv_obj_t **label : labels) {
@@ -398,9 +309,6 @@ void begin(Action openWifi)
 		lv_obj_add_event_cb(rowButtons[i], onRow, LV_EVENT_PRESSED, (void *)(uintptr_t)i);
 		lv_obj_add_event_cb(rowButtons[i], onRow, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
 	}
-	lv_obj_add_event_cb(chooser.action[0], onBack, LV_EVENT_CLICKED, nullptr);
-	lv_obj_add_event_cb(chooser.action[1], onPortfolio, LV_EVENT_CLICKED, nullptr);
-	lv_obj_add_event_cb(chooser.action[2], onWifi, LV_EVENT_CLICKED, nullptr);
 	render();
 }
 
@@ -425,8 +333,7 @@ bool active()
 	return screen != nullptr && lv_screen_active() == screen;
 }
 
-void update(const pulse_feed_view::Trending &trending, const pulse_feed_view::Portfolio &portfolio,
-            uint32_t now)
+void update(const pulse_feed_view::Trending &trending, uint32_t now)
 {
 	nowMs = now;
 	listAge = trending.ageMs;
@@ -461,17 +368,6 @@ void update(const pulse_feed_view::Trending &trending, const pulse_feed_view::Po
 		describe(listStatus, sizeof(listStatus), trending.status, trending.reason,
 		         trending.everSucceeded, trending.ageMs);
 	}
-	describe(portfolioStatus, sizeof(portfolioStatus), portfolio.status, portfolio.reason,
-	         portfolio.everSucceeded, portfolio.ageMs);
-	copy(portfolioTotal, portfolio.total);
-	copy(portfolioNfts, portfolio.nftValue);
-	copy(portfolioChange, portfolio.change);
-	portfolioPositive = portfolio.changePositive;
-	portfolioHave = portfolio.everSucceeded;
-	portfolioState = portfolio.status;
-	portfolioPartial = portfolio.covered < portfolio.configured;
-	snprintf(coverage, sizeof(coverage), "%u of %u wallets", (unsigned)portfolio.covered,
-	         (unsigned)portfolio.configured);
 	/*
 	 * Not under a finger, and not while the list is coasting. A refresh that lands mid-flick and
 	 * changes a row's height would move the content under the momentum; the rows catch up on the

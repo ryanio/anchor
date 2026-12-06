@@ -62,7 +62,7 @@ struct Inputs {
 	 * The unit has games that need no network (Floor Guess, Spin, Party practice). With nothing live
 	 * to report, the companion then invites play instead of reading as a fault: no internet at a
 	 * venue is the normal case, not an error. `snapshotDay` ("Dec 5") is the offline snapshot's day,
-	 * for the line that points at it in Explore.
+	 * for the line that points at it in Market.
 	 */
 	bool games = false;
 	const char *snapshotDay = nullptr;
@@ -103,7 +103,7 @@ inline Mood moodFor(const Inputs &in)
 }
 
 /*
- * How many different things the companion can say right now. A tap steps through them. There is
+ * How many different things the companion can say right now. Home steps through them every few seconds. There is
  * always at least one, because a companion that says nothing when tapped looks broken.
  */
 inline size_t lineCount(const Inputs &in)
@@ -128,23 +128,23 @@ inline void line(const Inputs &in, size_t index, char *out, size_t n)
 		/* Each line fits the panel's one 24 px line over one 20 px line. */
 		size_t which = index % lineCount(in);
 		if (which == 0) {
-			snprintf(out, n, "%s\nTap Guess, Spin or Party.",
+			snprintf(out, n, "%s\nOpen Play or Market.",
 			         in.wifiConfigured ? "Offline. Let's play!" : "No Wi-Fi? Let's play!");
 			return;
 		}
 		if (which == 1) {
-			snprintf(out, n, "Higher or lower?\nTap Guess to play.");
+			snprintf(out, n, "Higher or lower?\nPlay, then Floor Guess.");
 			return;
 		}
 		if (which == 2 && detail::has(in.snapshotDay)) {
-			snprintf(out, n, "Snapshot from %s\nis in Explore.", in.snapshotDay);
+			snprintf(out, n, "Snapshot from %s\nis in Market.", in.snapshotDay);
 			return;
 		}
-		snprintf(out, n, "Want Wi-Fi?\nTap the glass below me.");
+		snprintf(out, n, "Want Wi-Fi?\nSettings, then Wi-Fi.");
 		return;
 	}
 	if (!in.wifiConfigured) {
-		snprintf(out, n, "I need Wi-Fi.\nTap me to set it up.");
+		snprintf(out, n, "I need Wi-Fi.\nSettings, then Wi-Fi.");
 		return;
 	}
 	if (!in.online) {
@@ -181,7 +181,7 @@ inline void line(const Inputs &in, size_t index, char *out, size_t n)
 		}
 		return;
 	}
-	snprintf(out, n, in.fetching ? "Asking OpenSea...\none moment" : "All quiet.\nTap Explore to look around.");
+	snprintf(out, n, in.fetching ? "Asking OpenSea...\none moment" : "All quiet.\nMarket has what is trending.");
 }
 
 }  // namespace pulse_companion

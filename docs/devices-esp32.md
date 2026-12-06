@@ -21,54 +21,88 @@ Where the code is:
 
 ## What the device does
 
+### One OS: home and the four places
+
+The unit runs Anchor, the same OS as the Cardputer: the same four places in the same order
+(`apps/shell/places.h`), the same words (`apps/shell/words.h`) and the same player stats. Every
+target on the glass is finger-sized; see [the touch grid](#the-touch-grid-96-px-targets-12-px-apart)
+below.
+
+Home (`pulse_companion.{h,cpp}`) is, top to bottom:
+
+- a status line: Wi-Fi ("Online", "Offline" or "No Wi-Fi") on the left, the battery on the right;
+- the companion's face, small, beside your name and what it has to say, which moves on to its next
+  line every seven seconds;
+- the four places as a 2x2 grid of tiles, 158 x 138 px each, icon and name: Play, Market, Me and
+  Settings.
+
+| Place | What is in it |
+|---|---|
+| Play | Party (host a room, join one nearby, or practice against bots) and Floor Guess |
+| Market | Trending (the live list or the dated snapshot, and a page per token) and Spin (the wheel) |
+| Me | your name, your face, and your stats |
+| Settings | Wi-Fi, Sound, Brightness, and About (build, board, battery, uptime, data, Power off) |
+
+Every screen under home has the same layout: a header with Back (96 x 72, top left) and the title,
+the content, and at most one full-width primary action at the bottom (328 x 96, accent fill). A swipe
+that starts within 32 px of the left edge and travels right is Back on every screen
+(`attachBackSwipe`). Board and build names appear only in About.
+
+The portfolio, the Wallets screen and the example screen were removed from the menus in December
+2026. The feed still reads a wallet list saved before then (`anchor-wallets/list`), and the
+companion no longer mentions wallets.
+
 ### The companion
 
-Home is a character on its own screen (`pulse_companion.{h,cpp}`). It blinks, breathes and looks
-around, hops when happy, shows a "z" when sleepy and a "?" when lost. A tap gives a moment of
-delight, then steps through what it can say: "Your wallets: $3,125 (6 of 6) / +3.54% today", then
-the top trending token, using only strings the feed already formatted. There is no AI in it. The
-mood rules are in `pulse_companion_model.h`, tested by `host/companion.cpp`:
+The companion blinks, breathes and looks around, hops when happy, shows a "z" when sleepy and a "?"
+when lost. What it says uses only strings the feed already formatted: the top trending token, or an
+invitation to play. There is no AI in it. The mood rules are in `pulse_companion_model.h`, tested by
+`host/companion.cpp`:
 
 | Mood | When |
 |---|---|
-| Happy (playing) | nothing live to show (no Wi-Fi, no key, a captive portal, a failed fetch): it invites play, "Offline. Let's play! / Tap Guess, Spin or Party" |
-| Lost | no Wi-Fi saved, in a build without games; a tap opens Wi-Fi setup |
+| Happy (playing) | nothing live to show (no Wi-Fi, no key, a captive portal, a failed fetch): it invites play, "Offline. Let's play! / Open Play or Market." |
+| Lost | no Wi-Fi saved, in a build without games |
 | Sleepy | not connected, or the trending reading is stale, while it still has readings to show |
 | Curious | asking OpenSea with nothing to show yet |
-| Happy / Worried | the portfolio's 24h change is up / down, or the top trending token's when there is no portfolio |
+| Happy / Worried | the top trending token's 24h change is up / down |
 | Content | anything else |
 
 The firmware always has games, so with nothing live the companion is glad to play rather than lost.
-A tap then steps through the invitations (Guess, the dated snapshot in Explore, and with no network
-saved, "Tap the glass below me" for Wi-Fi). It never quotes a snapshot number: those are Explore's
-to show, labelled.
+Its lines then step through the invitations (Floor Guess, the dated snapshot in Market, and with no
+network saved, "Settings, then Wi-Fi"). It never quotes a snapshot number: those are Trending's to
+show, labelled.
 
 There are four faces in `pulse_face.{h,cpp}`, and each draws every mood: Halo (the default, a
 glowing ring and capsule eyes), Visor (a small robot with LED eyes), Pixel (eight-bit sprites on a
 14 by 14 grid) and Buddy (a round body). A face is one LVGL canvas (240 by 224, about 105 KB) in
-PSRAM, painted each frame with arcs, lines and rounded rectangles, so the LVGL pool holds one object
-per face. The choice is stored in NVS by name (`anchor-ui/face`). Setup offers the picker once after
-the first network joins.
+PSRAM, painted each frame with arcs, lines and rounded rectangles; home and Me draw it scaled down.
+The choice is stored in NVS by name (`anchor-ui/face`). Me, Face opens the picker: tap the face for
+the next one, then "Use this face". Setup offers the picker once after the first network joins.
 
-Home has these controls:
+Holding the battery chip on home still asks to power off; Settings, About, Power off is the way the
+screens show. The confirmation draws on LVGL's top layer so it appears over any screen.
 
-- The gear opens Settings (`pulse_settings`), with rows for Face and Wallets.
-- Explore (from the companion's header) lists trending tokens, the portfolio and Wi-Fi settings.
-- Guess, beside Explore, opens Floor Guess (below).
-- Spin opens the fidget wheel (below).
-- Party opens party mode, which borrows the radio for ESP-NOW. Wi-Fi and the feed wait while it
-  runs. Its Practice button plays the same game against three computer players instead.
-- Holding empty glass opens Wi-Fi setup. Holding the battery chip asks to power off; the
-  confirmation draws on LVGL's top layer so it appears over any screen.
+### Me and the stats
 
-Building with `PULSE_COMPANION_HOME=0` restores the older ambient readout as home.
+Me shows the party name (one of sixteen, `party::avatarName`), the face, and four numbers from
+`shell::PlayerStats`: party points, party wins out of games, the best Floor Guess streak, and the
+share of Floor Guess answers that were right. Tapping the name tile moves to the next name; Party
+shows it and no longer changes it. The name stays under `party/avatar`, where Party always kept it.
 
-### Explore
+The stats are stored hex-encoded under `me/stats` (Preferences namespace `me`, key `stats`), the
+key both handhelds use. Party adds a game once, when the final standings appear, practice included;
+Floor Guess adds every answer. On the first boot of this firmware, Floor Guess's old best streak
+under `floor/best` is folded into the stats and the old key removed.
 
-Explore uses the shared LVGL chooser, with 28 px readings and 20 px labels. A selected token is
-identified by chain and address, captured on touch, so a refresh that reorders rows cannot change
-what was opened. A token that leaves the list keeps its last reading with a saved/stale label.
-Explore re-renders only for a new snapshot and waits while a finger is down or a list is coasting.
+### Trending
+
+Market, Trending uses the shared LVGL chooser: the header, a one-line status ("OpenSea | 4m ago",
+or "No Wi-Fi | Snapshot Dec 5"), and rows 96 px tall with the symbol and price over the chain and
+24h change. A selected token is identified by chain and address, captured on touch, so a refresh
+that reorders rows cannot change what was opened. A token that leaves the list keeps its last
+reading with a saved/stale label. Trending re-renders only for a new snapshot and waits while a
+finger is down or a list is coasting.
 
 Requests and response readers are shared with the Cardputer in `opensea/core/`, and formatting in
 `platform/common/` (`display_format.h`, `freshness.h`). `sim esp32` runs the host tests over every
@@ -78,24 +112,30 @@ recorded response in `opensea/fixtures/`.
 
 Higher or lower by touch (`pulse_floor.{h,cpp}`), with the rules the Cardputer uses
 (`apps/games/floor_rules.h`). One card shows its 24h volume or 24h move, the other is face down, and
-Higher or Lower (two 158 by 64 px buttons, about 12 by 5 mm) is the call. A right call turns the
-card, chirps, and deals the next a second later; a wrong one ends the streak. The verdict is judged on
-the printed strings, and a pair that prints the same is never dealt. The best streak is kept in NVS
-(`floor/best`). The deck is the live trending list when one has landed, otherwise all 20 snapshot
-tokens, shuffled, and a game keeps its deck: a list that lands mid streak waits for the next game.
-The footer says which: "Live trending on OpenSea" or "Snapshot Dec 5, not live". The deck and game
-are `pulse_floor_model.h`, tested by `host/offline.cpp`.
+Higher or Lower (two 158 x 96 px buttons in the primary action's place) is the call. A right call
+turns the card, chirps, and deals the next a second later; a wrong one ends the streak and offers
+Play again. The header shows the streak and the best. The verdict is judged on the printed strings,
+and a pair that prints the same is never dealt. Each answer goes to Me's stats. The deck is the live
+trending list when one has landed, otherwise all 20 snapshot tokens, shuffled, and a game keeps its
+deck: a list that lands mid streak waits for the next game. The line under the question says which:
+"Live trending on OpenSea" or "Snapshot Dec 5, not live". The deck and game are
+`pulse_floor_model.h`, tested by `host/offline.cpp`.
 
-### Party practice
+### Party
 
-Practice, beside Host a room on the Party menu, seats the unit as host of a room of three computer
-players: `party::SimRoom` from `apps/party/party_bots.h`, the same bots the simulators and
-`party_test.cpp` play against, over the real protocol and rules. In practice `party_radio::begin()`
-opens no ESP-NOW link and `pulse_party::holdsRadio()` is false, so Wi-Fi and the feed keep running.
-Every practice screen says "Practice with bots". Opening the Party menu still starts ESP-NOW to list
-rooms nearby; Practice gives the radio back before the bots start, and Leave returns to the real
-room list. The room is about 4 KB, placed in PSRAM, plus three bots of about 3.5 KB each in one
-vector (large enough that the core's malloc puts it in PSRAM too) and their in-flight frames.
+Play, Party opens a menu of three targets: Join (with how many rooms are in range) and Practice as
+tiles, and Host a room as the primary action. Join lists the rooms nearby, one 96 px row each, up to
+three. In a round the two answer cards are 158 x 188. Leave, top left, goes back to the menu from any
+room screen. See [party.md](party.md) for the game.
+
+Practice seats the unit as host of a room of three computer players: `party::SimRoom` from
+`apps/party/party_bots.h`, the same bots the simulators and `party_test.cpp` play against, over the
+real protocol and rules. In practice `party_radio::begin()` opens no ESP-NOW link and
+`pulse_party::holdsRadio()` is false, so Wi-Fi and the feed keep running. Every practice screen says
+"Practice with bots". Opening the Party menu still starts ESP-NOW to list rooms nearby; Practice
+gives the radio back before the bots start, and Leave returns to the real room list. The room is
+about 4 KB, placed in PSRAM, plus three bots of about 3.5 KB each in one vector (large enough that
+the core's malloc puts it in PSRAM too) and their in-flight frames.
 
 ### Wi-Fi and the feed
 
@@ -103,43 +143,31 @@ vector (large enough that the core's malloc puts it in PSRAM too) and their in-f
 time. Network, setup and wallet changes invalidate unfinished work, and only the main loop publishes
 display state, after checking the request generation. Every transport phase is bounded.
 
-Up to four joined networks are remembered, and a remembered network reuses its password. A failed
+Settings, Wi-Fi lists networks as 96 px rows, with Rescan in the header and "Hidden network..." and
+"Forget saved networks..." at the end of the list. Up to four joined networks are remembered, and a
+remembered network reuses its password. A failed
 replacement restores the previous good configuration. Captive portals and iPhone hotspots have not
 been tested on a unit.
-
-### Wallets
-
-Settings, Wallets lists the addresses the portfolio adds up (`pulse_wallets`). Add takes an OpenSea
-username, an ENS name or a `0x` address on the keypad. A name is resolved through
-`/api/v2/accounts/{name}` on the feed worker. On 2026-09-26 `ryanryanryanryan` resolved, but an ENS
-name resolved only when it was attached to an OpenSea profile (`vitalik.eth` returned 404), so ENS
-support goes no further than that.
-
-The list is stored in NVS as `anchor-wallets/list`. A unit nobody has edited uses the compiled-in
-`ANCHOR_WALLETS`; an emptied list means none. A typed name becomes a URL path segment, so only
-letters, digits, `_`, `-` and `.` are allowed, with no `..` and no leading or trailing dot
-(`host/wallets.cpp`).
 
 ### When Wi-Fi or the API is down
 
 With no live list (no key, no network, a captive portal, a failed first fetch, or before the first
-list lands), Explore, the ambient rotation and Spin show the dated trending snapshot
-(`opensea/core/snapshot.h`, `pulse_offline.h`) instead of a warning card. Explore's subtitle says
-why and whose day it is ("No Wi-Fi / Snapshot Dec 5, not live"), a snapshot token's page says
+list lands), Trending, the ambient rotation and Spin show the dated trending snapshot
+(`opensea/core/snapshot.h`, `pulse_offline.h`) instead of a warning card. Trending's status line says
+why and whose day it is ("No Wi-Fi | Snapshot Dec 5"), Market's Trending tile says "Snapshot Dec 5,
+not live", a snapshot token's page says
 "Snapshot Dec 5 | not live" and "Price on Dec 5", and the ambient rotation keeps its status slot
 beside the rows. The first live list replaces the snapshot. A live reading already open is never
-overwritten by the snapshot's older one. The portfolio has no snapshot: offline its Explore page
-says what it needs ("Needs Wi-Fi" or "Needs an OpenSea key") and points at the games.
+overwritten by the snapshot's older one.
 
-- No network saved: the companion invites play, and the glass around it opens Wi-Fi setup.
+- No network saved: home's status line says "No Wi-Fi" and the companion invites play and points at
+  Settings, Wi-Fi.
 - Wi-Fi joined but no OpenSea response: Wi-Fi association is tracked separately from an OpenSea
   response, so a connected radio alone is never shown as working internet. With nothing fetched the
   companion invites play; with old readings it is Sleepy.
-- A stale reading: the companion is Sleepy, Explore labels the data "Offline / stale", and cached
+- A stale reading: the companion is Sleepy, Trending labels the data "Offline / stale", and cached
   readings show their age.
-- Some wallets failed: the portfolio shows its coverage ("5 of 6") instead of dropping the missing
-  wallet. Previous totals are cleared when the address list changes.
-- Nothing fetched yet: the fidget wheel spins the snapshot's tokens, and a landed slice reads
+- Nothing fetched yet: the Spin wheel spins the snapshot's tokens, and a landed slice reads
   "Dec 5: $408.70 -0.01%".
 
 ### The desk charm
@@ -173,9 +201,11 @@ starting state and does not count.
 
 For sound, `pulse_audio` plays short enveloped sine sweeps from a FreeRTOS task on core 0, so the
 UI loop never waits on I2S. There are six: tap, hop, tumble, charge, a wheel tick (at most one per
-45 ms) and a win. The amplifier turns off after 300 ms of silence.
+45 ms) and a win. The amplifier turns off after 300 ms of silence. Settings, Sound sets the volume to On (60), Quiet (30) or Off, and
+Settings, Brightness sets the awake brightness to Medium (70%), High or Low; both are kept in NVS
+(`anchor-ui/sound`, `anchor-ui/bright`).
 
-The fidget wheel (`pulse_fidget`, opened by Spin) has eight slices, one per trending token the feed
+The Spin wheel (`pulse_fidget`, Market, Spin) has eight slices, one per trending token the feed
 holds. Drag and release or tap for a random spin; it coasts, ticks past dividers, snaps to a slice
 and shows that token's price and 24h change. The physics is `Spinner` in `pulse_charm_model.h`. The
 wheel is one 256x272 canvas in PSRAM, built when the screen opens and freed when it closes. Without
@@ -312,13 +342,34 @@ is reachable in three taps or fewer (`host/keypad.cpp` checks by search). Delete
 release and repeats only after about 0.8 s, because LVGL's 400 ms long press deleted two or three
 characters on a lingering tap.
 
-Text follows the same arithmetic: 20 px Montserrat is about 1.6 mm tall. Explore rows read at 28 px
+Text follows the same arithmetic: 20 px Montserrat is about 1.6 mm tall. Trending rows read at 28 px
 with a 20 px label; Wi-Fi network names at 24 px with signal and security on a second 18 px line.
 Every `makeButton` button answers 12 px above and below what it draws and 4 px to the sides
 (`growHitArea`), because edge buttons were hard to hit.
 
 Not known yet: whether these sizes are enough in practice, whether two taps per letter is
 acceptable, and how the CST820 behaves on the larger keys.
+
+### The touch grid: 96 px targets, 12 px apart
+
+In December 2026 the buttons were reported as small and hard to use: Back was 84 x 44, Party's room
+rows 48 tall, its Leave button 76 x 36, and home had five 44 px buttons. Every screen now follows one
+grid, set in `pulse_design.h`:
+
+| Constant | Value | What |
+|---|---|---|
+| `TOUCH_MIN` | 96 px (7.5 mm) | the smallest side of any target |
+| `TOUCH_GAP` | 12 px | between two targets |
+| `TOUCH_MAX_TARGETS` | 4 | targets on a screen besides Back |
+| `BACK_W` x `BACK_H` | 96 x 72 | Back, top left, and a header's one action |
+| `PRIMARY_H` | 96 | the one full-width action, at y 332 |
+| `HALF_W` | 158 | two targets side by side |
+
+A scrolling list counts once however many rows it holds; each row is 96 px tall. The passphrase
+keypad is the exception: twelve keys of 104 x 69 px, as big as three columns and four rows fit under
+the header row, where the field shares the line with Back. The simulator checks the final screen of
+every run and fails one with a target under the minimum, too many targets, or two closer than the
+gap (`--allow-small-targets` reports instead).
 
 ### CST820 touch: zero-finger count and the 40 ms settle
 

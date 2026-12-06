@@ -1,9 +1,8 @@
 #include "pulse_party.h"
 
-#include <Preferences.h>
+#include <Arduino.h>
 #include <lvgl.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "../../party/party_game.h"
@@ -11,6 +10,7 @@
 #include "pulse_audio.h"
 #include "pulse_charm.h"
 #include "pulse_design.h"
+#include "pulse_me.h"
 
 /*
  * The Party screen. See `pulse_party.h` for what it is; this is how it is drawn.
@@ -24,6 +24,13 @@
  * Taps never rebuild or close anything inside their own event. They change the room, or set a
  * pending action, and the next `tick()` draws the result, so no object is deleted while LVGL is
  * still delivering an event to it.
+ *
+ * Every screen has the one layout: Back (or Leave) and a title in the header, the content, and at
+ * most one full-width action at the bottom. The menu is three targets: Join and Practice as tiles,
+ * Host a room as the action. Join opens the list of rooms in range, one 96 px row each.
+ *
+ * The name is Me's (`pulse_me`), shown on the menu and never changed here. A finished game, practice
+ * included, goes to `pulse_me::recordPartyGame` once, on the move into the final standings.
  */
 namespace pulse_party {
 namespace {
@@ -37,8 +44,6 @@ using party::SeatView;
 enum class Mode : uint8_t { Menu, Hosting, Joined };
 enum class Pending : uint8_t { None, Close, Menu, Practice };
 
-constexpr const char *STORE = "party";
-constexpr const char *AVATAR_KEY = "avatar";
 
 lv_obj_t *screen = nullptr;
 lv_obj_t *previous = nullptr;
@@ -48,6 +53,8 @@ bool radioUp = false;
 /* In a practice room: computer players from `party_bots.h`, no ESP-NOW, Wi-Fi left alone. */
 bool practice = false;
 Pending pending = Pending::None;
+/* On the menu, the list of rooms in range rather than the menu itself. */
+bool browsing = false;
 
 Mode mode = Mode::Menu;
 party::Host host;
@@ -94,26 +101,6 @@ const char *hostName(const RoomView &v)
 	return h != nullptr ? party::avatarName(h->avatar) : "the host";
 }
 
-void saveAvatar()
-{
-	Preferences prefs;
-	prefs.begin(STORE, false);
-	char text[4];
-	snprintf(text, sizeof(text), "%u", (unsigned)avatar);
-	prefs.putString(AVATAR_KEY, text);
-	prefs.end();
-}
-
-uint8_t loadAvatar()
-{
-	Preferences prefs;
-	prefs.begin(STORE, true);
-	const String saved = prefs.getString(AVATAR_KEY, "");
-	prefs.end();
-	if (saved.length() == 0) return party::defaultAvatar(uid);
-	return (uint8_t)(atoi(saved.c_str()) % party::AVATAR_COUNT);
-}
-
 void sendAll()
 {
 	party::Packet p;
@@ -154,6 +141,7 @@ void backToMenu()
 	}
 	sendAll();
 	mode = Mode::Menu;
+	browsing = false;
 }
 
 /* Bring up the room's radio: the bots for practice, ESP-NOW otherwise. */
@@ -179,7 +167,22 @@ void startPractice()
 
 void onBack(lv_event_t *)
 {
+	if (mode == Mode::Menu && browsing) {
+		browsing = false;
+		return;
+	}
+	if (mode != Mode::Menu) {
+		pending = Pending::Menu;
+		return;
+	}
 	pending = Pending::Close;
+}
+
+void onJoinList(lv_event_t *)
+{
+	if (mode != Mode::Menu) return;
+	browsing = true;
+	pulse_audio::play(pulse_audio::Chirp::Tap);
 }
 
 void onToMenu(lv_event_t *)
@@ -199,20 +202,12 @@ void onPractice(lv_event_t *)
 	pulse_audio::play(pulse_audio::Chirp::Tap);
 }
 
-void onAvatar(lv_event_t *)
-{
-	if (mode != Mode::Menu) return;
-	avatar = (uint8_t)((avatar + 1) % party::AVATAR_COUNT);
-	player.setAvatar(avatar);
-	saveAvatar();
-	pulse_audio::play(pulse_audio::Chirp::Tick);
-}
-
 void onRoom(lv_event_t *event)
 {
 	const uint16_t code = (uint16_t)(uintptr_t)lv_event_get_user_data(event);
 	if (mode == Mode::Menu && player.join(code, now_ms)) {
 		mode = Mode::Joined;
+		browsing = false;
 		pulse_audio::play(pulse_audio::Chirp::Tap);
 	}
 }
@@ -231,15 +226,14 @@ void onCard(lv_event_t *event)
 
 /* --------------------------------------------------------------------------------- the pieces -- */
 
-constexpr int32_t TOP_Y = 24;
-constexpr int32_t BACK_W = 84;
-constexpr int32_t BACK_H = 44;
-constexpr int32_t FOOT_Y = 396;
-constexpr int32_t CARD_Y = 124;
-constexpr int32_t CARD_H = 196;
-constexpr int32_t CARD_W = (SAFE_W - space::md) / 2; /* 158 */
-constexpr int32_t LINE1_Y = 334;
-constexpr int32_t LINE2_Y = 370;
+constexpr int32_t FOOT_Y = 404;
+constexpr int32_t BAR_Y = 98;
+constexpr int32_t ASK_Y = 112;
+constexpr int32_t CARD_Y = 152;
+constexpr int32_t CARD_H = 188;
+constexpr int32_t CARD_W = HALF_W; /* 158 */
+constexpr int32_t LINE1_Y = 346;
+constexpr int32_t LINE2_Y = 380;
 
 /* LVGL only cuts a label short with dots when it has a height; without one it wraps instead. */
 void oneLine(lv_obj_t *l, const lv_font_t *font)
@@ -267,10 +261,7 @@ lv_obj_t *button(lv_obj_t *parent, int32_t x, int32_t y, int32_t w, int32_t h, c
 {
 	lv_obj_t *label_out = nullptr;
 	lv_obj_t *b = makeButton(parent, x, y, w, h, text, font, &label_out);
-	if (loud) {
-		lv_obj_set_style_bg_color(b, hex(colour::accent), LV_PART_MAIN);
-		lv_obj_set_style_text_color(label_out, hex(colour::ground), LV_PART_MAIN);
-	}
+	if (loud) makeLoud(b, label_out);
 	lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, data);
 	return b;
 }
@@ -313,96 +304,108 @@ void deckLine(int32_t y)
 
 void buildMenu()
 {
-	button(screen, INSET, TOP_Y, BACK_W, BACK_H, "Back", type::label(), onBack);
-	centred(type::title(), colour::ink, 30, "Party");
-	centred(type::caption(), colour::ink_dim, 76, "Higher or lower, together");
+	const HeaderView header = buildHeader(screen, "Back", "Party", onBack);
+	char you[40];
+	snprintf(you, sizeof(you), "You are %s", party::avatarName(avatar));
+	setHeader(header, "Party", you);
 
-	lv_obj_t *me = button(screen, INSET, 104, SAFE_W, 56, "", type::body(), onAvatar);
-	lv_obj_t *meLabel = lv_obj_get_child(me, 0);
-	char text[40];
-	snprintf(text, sizeof(text), "You: %s", party::avatarName(avatar));
-	lv_obj_set_style_text_font(meLabel, type::body(), LV_PART_MAIN);
-	lv_label_set_text(meLabel, text);
-	lv_obj_align(meLabel, LV_ALIGN_LEFT_MID, 56, 0);
-	dot(me, space::md, 12, 32, avatar, true);
-	lv_obj_t *hint = lv_label_create(me);
-	lv_label_set_text(hint, "tap to change");
-	lv_obj_set_style_text_font(hint, type::caption(), LV_PART_MAIN);
-	lv_obj_set_style_text_color(hint, hex(colour::ink_faint), LV_PART_MAIN);
-	lv_obj_align(hint, LV_ALIGN_RIGHT_MID, -space::md, 0);
-
-	/* Practice beside Host: a whole game against computer players, with no other unit and no
-	 * network, which is what a table with one unit (or a hotel with no Wi-Fi) has. */
-	constexpr int32_t PRACTICE_W = 120;
-	constexpr int32_t HOST_W = SAFE_W - PRACTICE_W - space::md; /* 196 */
-	if (radioUp) {
-		button(screen, INSET, 172, HOST_W, 60, "Host a room", type::heading(), onHost, nullptr, true);
+	party::RoomInfo rooms[Player::MAX_ROOMS];
+	const uint8_t n = player.rooms(rooms, now_ms);
+	char nearby[32];
+	if (!radioUp) {
+		snprintf(nearby, sizeof(nearby), "Radio did not start");
+	} else if (n == 0) {
+		snprintf(nearby, sizeof(nearby), "Listening for rooms");
 	} else {
-		label(type::body(), colour::bad, INSET, 190, HOST_W, LV_TEXT_ALIGN_CENTER, "Radio did not start");
+		snprintf(nearby, sizeof(nearby), n == 1 ? "1 room nearby" : "%u rooms nearby", (unsigned)n);
 	}
-	button(screen, INSET + HOST_W + space::md, 172, PRACTICE_W, 60, "Practice", type::body(), onPractice);
+	/* Join and Practice side by side, Host as the one action under them. Practice is a whole game
+	 * against computer players, with no other unit and no network, which is what a table with one
+	 * unit (or a hotel with no Wi-Fi) has. */
+	constexpr int32_t TILE_H = FOOT_Y - CONTENT_Y - 2 * TOUCH_GAP - 76; /* 180 */
+	const TileView join = makeTile(screen, INSET, CONTENT_Y, HALF_W, TILE_H, Icon::None, LV_SYMBOL_WIFI, "Join",
+	                               nearby, radioUp ? onJoinList : nullptr);
+	if (!radioUp) lv_obj_add_state(join.button, LV_STATE_DISABLED);
+	makeTile(screen, INSET + HALF_W + TOUCH_GAP, CONTENT_Y, HALF_W, TILE_H, Icon::None, LV_SYMBOL_SHUFFLE,
+	         "Practice", "Three bots", onPractice);
+	deckLine(CONTENT_Y + TILE_H + space::sm);
+	if (radioUp) {
+		lv_obj_t *label_out = nullptr;
+		lv_obj_t *b = makeButton(screen, INSET, PRIMARY_Y, SAFE_W, PRIMARY_H, "Host a room", type::heading(),
+		                         &label_out);
+		makeLoud(b, label_out);
+		lv_obj_add_event_cb(b, onHost, LV_EVENT_CLICKED, nullptr);
+	} else {
+		label(type::body(), colour::bad, INSET, PRIMARY_Y + 34, SAFE_W, LV_TEXT_ALIGN_CENTER,
+		      "No radio, so practice only");
+	}
+}
 
-	label(type::caption(), colour::ink_dim, INSET, 248, SAFE_W / 2, LV_TEXT_ALIGN_LEFT, "ROOMS NEARBY");
-	label(type::caption(), colour::ink_faint, INSET + SAFE_W / 2, 248, SAFE_W / 2, LV_TEXT_ALIGN_RIGHT,
-	      party_radio::describe());
+/* The rooms in range, three at most, each a full-width row. */
+void buildRooms()
+{
+	const HeaderView header = buildHeader(screen, "Back", "Rooms nearby", onBack);
+	setHeader(header, "Rooms nearby", party_radio::describe());
 	party::RoomInfo rooms[Player::MAX_ROOMS];
 	const uint8_t n = player.rooms(rooms, now_ms);
 	if (n == 0) {
-		centred(type::body(), colour::ink_dim, 300, player.otherVersions() > 0
-		                                                  ? "A room on another version is nearby"
-		                                                  : "Listening for rooms...");
+		centred(type::heading(), colour::ink_dim, 200, player.otherVersions() > 0 ? "A room on another version"
+		                                                                          : "Listening for rooms...");
+		centred(type::body(), colour::ink_dim, 240, "Ask someone to host one");
 	}
-	for (uint8_t i = 0; i < n && i < 2; i++) {
-		char row[48];
+	for (uint8_t i = 0; i < n && i < 3; i++) {
+		char name[32];
+		snprintf(name, sizeof(name), "%s's room", party::avatarName(rooms[i].hostAvatar));
+		char detail[40];
 		if (rooms[i].sameDeck) {
-			snprintf(row, sizeof(row), "%s's room  -  %u %s", party::avatarName(rooms[i].hostAvatar),
-			         (unsigned)rooms[i].seats, rooms[i].phase == Phase::Lobby ? "waiting" : "playing");
+			snprintf(detail, sizeof(detail), "%u %s, %s", (unsigned)rooms[i].seats,
+			         rooms[i].seats == 1 ? "player" : "players",
+			         rooms[i].phase == Phase::Lobby ? "waiting" : "playing");
 		} else {
-			snprintf(row, sizeof(row), "%s's room  -  other deck", party::avatarName(rooms[i].hostAvatar));
+			snprintf(detail, sizeof(detail), "Plays another deck");
 		}
-		button(screen, INSET, 274 + i * 56, SAFE_W, 48, row, type::label(), onRoom,
-		       (void *)(uintptr_t)rooms[i].room);
+		makeTile(screen, INSET, CONTENT_Y + i * (TOUCH_MIN + TOUCH_GAP), SAFE_W, TOUCH_MIN, Icon::None, nullptr,
+		         name, detail, onRoom, (void *)(uintptr_t)rooms[i].room);
 	}
-	deckLine(FOOT_Y);
+	if (n > 3) deckLine(FOOT_Y);
 }
 
 /* ---------------------------------------------------------------------------------- the lobby -- */
 
 void buildLobby(const RoomView &v)
 {
-	button(screen, INSET, TOP_Y, BACK_W, BACK_H, "Leave", type::label(), onToMenu);
 	char code[16];
 	snprintf(code, sizeof(code), "Room %04X", (unsigned)v.room);
-	label(type::caption(), colour::ink_faint, PANEL_W / 2, 38, SAFE_W / 2, LV_TEXT_ALIGN_RIGHT, code);
 	char title[32];
 	snprintf(title, sizeof(title), "%s's room", hostName(v));
-	centred(type::title(), colour::ink, 80, title);
-	deckLine(118);
+	const HeaderView header = buildHeader(screen, "Leave", title, onToMenu);
+	setHeader(header, title, code);
+	deckLine(CONTENT_Y);
 	for (uint8_t i = 0; i < v.seatCount; i++) {
 		const SeatView &s = v.seats[i];
-		const int32_t x = INSET + (i % 2) * (CARD_W + space::md);
-		const int32_t y = 146 + (i / 2) * 52;
-		lv_obj_t *chip = makeSurface(screen, x, y, CARD_W, 44);
+		const int32_t x = INSET + (i % 2) * (CARD_W + TOUCH_GAP);
+		const int32_t y = 136 + (i / 2) * 48;
+		lv_obj_t *chip = makeSurface(screen, x, y, CARD_W, 40);
 		lv_obj_set_style_radius(chip, radius::md, LV_PART_MAIN);
 		if (s.me) lv_obj_set_style_border_color(chip, hex(colour::accent), LV_PART_MAIN);
-		dot(chip, space::sm, 7, 28, s.avatar, s.connected);
-		lv_obj_t *name = makeLabel(chip, type::body(), s.connected ? colour::ink : colour::ink_faint, 44, 10, 70,
+		dot(chip, space::sm, 5, 28, s.avatar, s.connected);
+		lv_obj_t *name = makeLabel(chip, type::body(), s.connected ? colour::ink : colour::ink_faint, 44, 8, 70,
 		                           LV_TEXT_ALIGN_LEFT);
 		oneLine(name, type::body());
 		lv_label_set_text(name, party::avatarName(s.avatar));
 		const char *tag = s.me ? "you" : (s.host ? "host" : (s.connected ? "" : "away"));
-		lv_obj_t *t = makeLabel(chip, type::caption(), s.me ? colour::accent : colour::ink_faint, 104, 13, 46,
+		lv_obj_t *t = makeLabel(chip, type::caption(), s.me ? colour::accent : colour::ink_faint, 104, 11, 46,
 		                        LV_TEXT_ALIGN_RIGHT);
 		lv_label_set_text(t, tag);
 	}
 	if (v.hosting) {
 		char start[32];
 		snprintf(start, sizeof(start), "Start  (%u playing)", (unsigned)v.connectedCount);
-		button(screen, INSET, 360, SAFE_W, 56, start, type::heading(), onStart, nullptr, true);
+		button(screen, INSET, PRIMARY_Y, SAFE_W, PRIMARY_H, start, type::heading(), onStart, nullptr, true);
 	} else {
 		char wait[40];
 		snprintf(wait, sizeof(wait), "Waiting for %s to start", hostName(v));
-		centred(type::body(), colour::ink_dim, 372, wait);
+		centred(type::body(), colour::ink_dim, PRIMARY_Y + 34, wait);
 	}
 }
 
@@ -441,7 +444,7 @@ void buildCard(const RoomView &v, uint8_t which)
 	const bool revealed = v.answer != party::NO_CHOICE;
 	const bool right = revealed && v.answer == which;
 	const bool picked = v.myChoice == which;
-	const int32_t x = INSET + which * (CARD_W + space::md);
+	const int32_t x = INSET + which * (CARD_W + TOUCH_GAP);
 
 	lv_obj_t *card = makeSurface(screen, x, CARD_Y, CARD_W, CARD_H);
 	uint32_t edge = colour::edge;
@@ -509,16 +512,16 @@ void topThree(const RoomView &v, char *out, size_t n)
 
 void buildQuestion(const RoomView &v)
 {
-	button(screen, INSET, INSET, 76, 36, "Leave", type::caption(), onToMenu);
+	makeBackButton(screen, "Leave", onToMenu);
 	char round[24];
 	snprintf(round, sizeof(round), "Round %u of %u", (unsigned)v.round, (unsigned)v.rounds);
-	label(type::label(), colour::ink_dim, 104, 28, 160, LV_TEXT_ALIGN_CENTER, round);
-	clockLabel = label(type::heading(), colour::ink, PANEL_W - INSET - 76, 24, 64, LV_TEXT_ALIGN_RIGHT, "");
+	label(type::heading(), colour::ink, HEADER_TITLE_X, HEADER_Y + 20, 150, LV_TEXT_ALIGN_LEFT, round);
+	clockLabel = label(type::title(), colour::ink, PANEL_W - INSET - 72, HEADER_Y + 16, 72, LV_TEXT_ALIGN_RIGHT, "");
 
 	lv_obj_t *bar = lv_obj_create(screen);
 	lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
 	lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE);
-	lv_obj_set_pos(bar, INSET, 66);
+	lv_obj_set_pos(bar, INSET, BAR_Y);
 	lv_obj_set_size(bar, SAFE_W, 8);
 	lv_obj_set_style_radius(bar, 4, LV_PART_MAIN);
 	lv_obj_set_style_border_width(bar, 0, LV_PART_MAIN);
@@ -533,7 +536,7 @@ void buildQuestion(const RoomView &v)
 	lv_obj_set_style_border_width(barFill, 0, LV_PART_MAIN);
 	lv_obj_set_style_bg_color(barFill, hex(colour::accent), LV_PART_MAIN);
 
-	centred(type::title(), colour::ink, 82, party::metricQuestion(v.question.metric));
+	centred(type::heading(), colour::ink, ASK_Y, party::metricQuestion(v.question.metric));
 	buildCard(v, 0);
 	buildCard(v, 1);
 
@@ -621,7 +624,8 @@ void buildFinal(const RoomView &v)
 		snprintf(head, sizeof(head), "It's a tie!");
 		tone = colour::warn;
 	}
-	centred(type::hero(), tone, 44, head);
+	makeBackButton(screen, "Back", onToMenu);
+	label(type::title(), tone, HEADER_TITLE_X, HEADER_Y, HEADER_TITLE_W, LV_TEXT_ALIGN_LEFT, head);
 	char sub[48];
 	if (n == 0) {
 		snprintf(sub, sizeof(sub), "Nobody scored. Again?");
@@ -633,13 +637,13 @@ void buildFinal(const RoomView &v)
 	} else {
 		snprintf(sub, sizeof(sub), "%u points", (unsigned)v.seats[top[0]].score);
 	}
-	centred(type::body(), colour::ink_dim, 94, sub);
+	label(type::caption(), colour::ink_dim, HEADER_TITLE_X, HEADER_Y + 42, HEADER_TITLE_W, LV_TEXT_ALIGN_LEFT, sub);
 
 	uint8_t order[party::MAX_SEATS];
 	party::standings(v, order);
 	for (uint8_t i = 0; i < v.seatCount && i < 6; i++) {
 		const SeatView &s = v.seats[order[i]];
-		const int32_t y = 134 + i * 36;
+		const int32_t y = CONTENT_Y + 4 + i * 36;
 		char rank[4];
 		snprintf(rank, sizeof(rank), "%u", (unsigned)party::rankOf(v, order[i]));
 		label(type::body(), colour::ink_faint, INSET + space::md, y + 4, 24, LV_TEXT_ALIGN_LEFT, rank);
@@ -651,12 +655,12 @@ void buildFinal(const RoomView &v)
 		label(type::body(), colour::ink, PANEL_W - INSET - 90, y + 4, 78, LV_TEXT_ALIGN_RIGHT, score);
 	}
 	if (v.hosting) {
-		button(screen, INSET, 356, SAFE_W, 56, "Play again", type::heading(), onStart, nullptr, true);
+		button(screen, INSET, PRIMARY_Y, SAFE_W, PRIMARY_H, "Play again", type::heading(), onStart, nullptr, true);
 	} else if (v.me >= 0) {
 		char rank[40];
 		snprintf(rank, sizeof(rank), "You came %u of %u", (unsigned)party::rankOf(v, (uint8_t)v.me),
 		         (unsigned)v.seatCount);
-		centred(type::body(), colour::ink_dim, 366, rank);
+		centred(type::body(), colour::ink_dim, PRIMARY_Y + 34, rank);
 	}
 	if (n > 0) confetti();
 }
@@ -714,6 +718,7 @@ uint32_t key(const RoomView &v)
 	h = mix(h, practice);
 	if (mode == Mode::Menu) {
 		h = mix(h, avatar);
+		h = mix(h, browsing);
 		party::RoomInfo rooms[Player::MAX_ROOMS];
 		const uint8_t n = player.rooms(rooms, now_ms);
 		h = mix(h, n);
@@ -746,7 +751,11 @@ void rebuild(const RoomView &v)
 	lv_obj_clean(screen);
 	clockLabel = barFill = digit = countLabel = nullptr;
 	if (mode == Mode::Menu) {
-		buildMenu();
+		if (browsing) {
+			buildRooms();
+		} else {
+			buildMenu();
+		}
 		return;
 	}
 	if (mode == Mode::Joined) {
@@ -759,7 +768,13 @@ void rebuild(const RoomView &v)
 			}
 			case Player::Stage::HostLost:
 			case Player::Stage::Refused: buildGone(v); return;
-			case Player::Stage::Browsing: buildMenu(); return;
+			case Player::Stage::Browsing:
+				if (browsing) {
+					buildRooms();
+				} else {
+					buildMenu();
+				}
+				return;
 			default: break;
 		}
 	}
@@ -827,12 +842,14 @@ void sounds(const RoomView &v)
 			pulse_audio::play(pulse_audio::Chirp::Hop);
 		} else if (v.phase == Phase::Reveal && v.myChoice != party::NO_CHOICE) {
 			pulse_audio::play(pulse_audio::Chirp::Tumble);
-		} else if (v.phase == Phase::Final) {
+		} else if (v.phase == Phase::Final && v.phase != lastPhase) {
 			uint8_t top[party::MAX_SEATS];
 			const uint8_t n = party::winners(v, top);
 			bool iWon = false;
 			for (uint8_t i = 0; i < n; i++) iWon = iWon || v.seats[top[i]].me;
 			pulse_audio::play(iWon ? pulse_audio::Chirp::Win : pulse_audio::Chirp::Charge);
+			/* Once per game, on the move into the standings; practice counts too. */
+			if (me != nullptr) pulse_me::recordPartyGame(me->score, iWon);
 		}
 	}
 	lastPhase = v.phase;
@@ -892,7 +909,8 @@ void open()
 	practice = false;
 	radioUp = party_radio::begin();
 	uid = radioUp ? party_radio::selfId() : 0;
-	avatar = loadAvatar();
+	avatar = pulse_me::avatar();
+	browsing = false;
 	player.begin(uid, avatar, party::Device::Amoled, now_ms);
 	mode = Mode::Menu;
 	pending = Pending::None;

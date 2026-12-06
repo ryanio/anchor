@@ -121,6 +121,15 @@ void clearAll(uint16_t background = BG);
 // Drawing a title moves row 0 down by TITLE_H. Nothing else does.
 void title(const char *text, uint16_t color = CORAL);
 
+// The three parts every screen of an OS built on this has: a header with the title, the content,
+// and one line of hints at the bottom. header() is title() with a reading at its right end, in
+// small type: where the data came from, a count, a date. hint() is that bottom line, Font0, with
+// [key] keycaps; it sits on the last HINT_H rows of the body, so content stops at HINT_Y.
+constexpr int HINT_H = 12;
+constexpr int HINT_Y = BODY_H - HINT_H;  // 111
+void header(const char *title, const char *right = nullptr, uint16_t rightColor = DIM);
+void hint(const char *left, const char *right = nullptr);
+
 // Row 0 is the first line under whatever the view has drawn so far. Each row
 // repaints its own strip, so a view can update one line without clearing the
 // screen.

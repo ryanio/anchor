@@ -36,7 +36,7 @@ int main()
 	in.total = "$3,125";
 	assert(pulse_companion::moodFor(in) == Mood::Lost);
 	assert(pulse_companion::lineCount(in) == 1);
-	assert(says(in, 0, "I need Wi-Fi.\nTap me to set it up."));
+	assert(says(in, 0, "I need Wi-Fi.\nSettings, then Wi-Fi."));
 
 	/* Saved but not connected, or connected with stale data: sleepy, and it says how old things are. */
 	in.wifiConfigured = true;
@@ -108,16 +108,16 @@ int main()
 	in.snapshotDay = "Dec 5";
 	assert(pulse_companion::moodFor(in) == Mood::Happy);
 	assert(pulse_companion::lineCount(in) == 4);
-	assert(says(in, 0, "No Wi-Fi? Let's play!\nTap Guess, Spin or Party."));
-	assert(says(in, 1, "Higher or lower?\nTap Guess to play."));
-	assert(says(in, 2, "Snapshot from Dec 5\nis in Explore."));
-	assert(says(in, 3, "Want Wi-Fi?\nTap the glass below me."));
-	assert(says(in, 4, "No Wi-Fi? Let's play!\nTap Guess, Spin or Party."));
+	assert(says(in, 0, "No Wi-Fi? Let's play!\nOpen Play or Market."));
+	assert(says(in, 1, "Higher or lower?\nPlay, then Floor Guess."));
+	assert(says(in, 2, "Snapshot from Dec 5\nis in Market."));
+	assert(says(in, 3, "Want Wi-Fi?\nSettings, then Wi-Fi."));
+	assert(says(in, 4, "No Wi-Fi? Let's play!\nOpen Play or Market."));
 	/* Saved but unreachable (a captive portal), or joined with no key: the same invitation. */
 	in.wifiConfigured = true;
 	assert(pulse_companion::moodFor(in) == Mood::Happy);
 	assert(pulse_companion::lineCount(in) == 3);
-	assert(says(in, 0, "Offline. Let's play!\nTap Guess, Spin or Party."));
+	assert(says(in, 0, "Offline. Let's play!\nOpen Play or Market."));
 	in.online = true;
 	assert(pulse_companion::moodFor(in) == Mood::Happy);
 	/* A first fetch in flight is not offline yet. */

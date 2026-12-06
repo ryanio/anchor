@@ -5,13 +5,13 @@
 #include "../../../platform/common/freshness.h"
 #include "art.h"
 #include "brand_palette.h"
-#include "motion.h"
+#include "os.h"
 #include "snapshot_rows.h"
 #include "standalone.h"
 #include "ui.h"
 #include "view.h"
 
-// Anchor on the Cardputer: trending tokens, read and drawn on the unit itself.
+// Market on the Cardputer: trending tokens, read and drawn on the unit itself.
 //
 // This is an app pack: it lives in the Anchor repository and is built against
 // flint, at platform/cardputer in this repository. Nothing here is in flint's
@@ -23,12 +23,6 @@
 // for a signature, a purchase or a transfer: the keys move a cursor, open a
 // token and step between its facets.
 namespace {
-
-constexpr const char *FIRMWARE = "flint-anchor 0.1.0";
-
-// How long the identity screen holds before the trending list shows. Any key skips it, and it shows
-// once per boot: somebody reopening Anchor from the menu has already read it.
-constexpr uint32_t STANDALONE_INTRO_MS = 2000;
 
 // Tilt to page was here and is deliberately gone.
 //
@@ -200,11 +194,6 @@ const char *lastActivityReason = nullptr;
 // tick. Minute resolution keeps it to at most one repaint a minute.
 char lastAgeLabel[16] = "";
 
-// Two seconds naming what this is before the list starts, for whoever just picked the unit up off a
-// table and has never seen Anchor before. Any key ends it. Zero means "not showing"; tick() sets it
-// the first time this boot that the view opens.
-uint32_t standaloneIntroUntil = 0;
-bool standaloneIntroShown = false;
 
 // ------------------------------------------------------------------- helpers
 
@@ -230,11 +219,19 @@ void drawBar(const Slot &s)
 	M5GFX &g = ui::gfx();
 	g.fillRect(s.x, s.y, s.w, s.h, palette[SUNKEN]);
 	g.drawFastHLine(s.x, s.y + s.h - 1, s.w, palette[LINE]);
-	g.setFont(&fonts::Font0);
 
 	const int right = s.x + s.w - 3;
 	const int middle = s.y + s.h / 2;
 	int x = s.x + 3;
+	// The screen's title, the same place and type every Anchor OS header puts it (ui::header), and
+	// the readings after it in small type.
+	if (s.label[0] != '\0') {
+		g.setFont(&fonts::Font2);
+		ui::clip(s.label, s.x + 4, s.y + 1, s.w / 2, palette[ACCENT], palette[SUNKEN],
+		         textdatum_t::top_left);
+		x = s.x + 4 + (int)g.textWidth(s.label) + 8;
+	}
+	g.setFont(&fonts::Font0);
 	for (uint8_t i = 0; i < s.segCount && x < right; i++) {
 		if (s.segs[i].text[0] == '\0') {
 			continue;
@@ -569,42 +566,6 @@ void drawDetail(const Slot &s)
 	g.clearClipRect();
 }
 
-// The first thing a stranger sees once standalone data is ready: what this is, and where to go
-// read the code, before it drops into a grid of ticker symbols that mean nothing without that
-// context. A printed card on the table is the reliable way to hand someone a scannable link at
-// arm's length — this screen is the on device echo of it, not a substitute for one.
-void drawStandaloneIntro()
-{
-	M5GFX &g = ui::gfx();
-	ui::clearBody(palette[GROUND]);
-	g.setFont(&fonts::Font4);
-	ui::clip("Anchor", ui::W / 2, 14, ui::W - 12, palette[ACCENT], palette[GROUND],
-	         textdatum_t::top_center);
-	g.setFont(&fonts::Font2);
-	// Shorter than it was, because it did not fit. "open source, no wallet on this screen" is
-	// thirty-six characters and Font2 gives about thirty-six on a 228 pixel line, so `ui::clip`
-	// trimmed the last word and drew "on this scre." — a sentence about not holding a wallet,
-	// cut off mid-word, on the screen that is meant to reassure somebody holding a stranger's
-	// device. Visible in one screenshot and invisible in the source, which is the whole of
-	// AGENTS.md's "do not ship a visual change you have only reasoned about".
-	ui::clip("open source, no wallet here", ui::W / 2, 50, ui::W - 12, palette[INK],
-	         palette[GROUND], textdatum_t::top_center);
-	g.setFont(&fonts::Font0);
-	// A build with no key will never be live, so it does not promise to be: it browses the snapshot.
-	char tagline[40];
-	if (standalone::state().status == standalone::Status::Disabled) {
-		snprintf(tagline, sizeof(tagline), "trending tokens, snapshot %s", snapshot_rows::date());
-	} else {
-		snprintf(tagline, sizeof(tagline), "trending tokens, live from OpenSea");
-	}
-	ui::clip(tagline, ui::W / 2, 76, ui::W - 12, palette[INK_DIM], palette[GROUND],
-	         textdatum_t::top_center);
-	ui::clip("hack it: github.com/ryanio/anchor", ui::W / 2, 90, ui::W - 12, palette[INK_DIM],
-	         palette[GROUND], textdatum_t::top_center);
-	ui::clip("any key starts", ui::W / 2, 106, ui::W - 12, palette[LINE], palette[GROUND],
-	         textdatum_t::top_center);
-}
-
 // ------------------------------------------------------------------- browse
 //
 // Browsing trending tokens with nothing plugged in, which is what this device is for.
@@ -672,23 +633,24 @@ const standalone::Token &listRow(size_t i)
 // sentence when it fits, a shorter one of the same meaning when it does not. Compiled-in strings only.
 const char *snapshotReason(const standalone::State &st)
 {
-	constexpr size_t ROOM = 23;
+	// What fits in the header after "Market" and "snapshot Dec 5" in Font0.
+	constexpr size_t ROOM = 15;
 	if (st.reason != nullptr && strlen(st.reason) <= ROOM) {
 		return st.reason;
 	}
 	switch (st.status) {
 	case standalone::Status::Disabled:
-		return "no key in this build";
+		return "no key in build";
 	case standalone::Status::NoCredentials:
-		return "no wi-fi: open Setup";
+		return "no wi-fi yet";
 	case standalone::Status::Joining:
 		return "joining wi-fi";
 	case standalone::Status::Fetching:
 		return "asking OpenSea";
 	case standalone::Status::Failed:
-		return "live fetch failed";
+		return "fetch failed";
 	case standalone::Status::Online:
-		return "waiting for live";
+		return "waiting";
 	}
 	return "offline";
 }
@@ -803,10 +765,10 @@ void buildOverview(Slot &s)
 	// at a venue comes with no manual, and neither tab nor backspace is a gesture anyone guesses.
 	if (browseFromSnapshot) {
 		char caption[48];
-		snprintf(caption, sizeof(caption), "recorded %s, not live  [del] back", snapshot_rows::date());
+		snprintf(caption, sizeof(caption), "recorded %s, not live  [esc] back", snapshot_rows::date());
 		takeText(s.caption, sizeof(s.caption), caption);
 	} else {
-		takeText(s.caption, sizeof(s.caption), "[tab] Holders, Activity  [del] back");
+		takeText(s.caption, sizeof(s.caption), "[tab] Holders, Activity  [esc] back");
 	}
 
 	// The same four readings `tokenOverviewLines` draws host side, in the same order. A second
@@ -979,16 +941,19 @@ void drawBrowseStrip(const standalone::State &st, bool bodyHasRows)
 	s.y = 0;
 	s.w = ui::W;
 	s.h = BROWSE_STRIP_H;
+	// The title: the place, or the token that is open in it.
+	if (browseOpen) {
+		takeText(s.label, sizeof(s.label),
+		         browseToken.symbol[0] != '\0' ? browseToken.symbol : browseToken.name);
+	} else {
+		takeText(s.label, sizeof(s.label), shell::placeInfo(shell::Place::Market).name);
+	}
 	Seg &first = s.segs[s.segCount++];
 	if (browseOpen) {
-		takeText(first.text, sizeof(first.text),
-		         browseToken.symbol[0] != '\0' ? browseToken.symbol : browseToken.name);
-		first.color = palette[ACCENT];
 		// Which of the three, always, including while a facet is still empty. A facet that says
 		// nothing but "asking OpenSea" is a facet whose name has to come from somewhere.
-		Seg &facet = s.segs[s.segCount++];
-		takeText(facet.text, sizeof(facet.text), BROWSE_FACETS[browseFacet]);
-		facet.color = palette[INK];
+		takeText(first.text, sizeof(first.text), BROWSE_FACETS[browseFacet]);
+		first.color = palette[INK];
 		if (browseFromSnapshot) {
 			// Where its numbers came from instead of an age, in the warning colour: they were
 			// recorded on that day and are not live. The price is on Overview, one key away.
@@ -1026,17 +991,14 @@ void drawBrowseStrip(const standalone::State &st, bool bodyHasRows)
 		takeText(why.text, sizeof(why.text), snapshotReason(st));
 		why.color = st.status == standalone::Status::Failed ? palette[WARNING] : palette[INK_DIM];
 	} else if (st.status == standalone::Status::Online) {
-		takeText(first.text, sizeof(first.text), "trending");
-		first.color = palette[ACCENT];
-		Seg &how = s.segs[s.segCount++];
 		char age[16];
 		currentAgeLabel(age, sizeof(age));
 		if (age[0] != '\0') {
-			snprintf(how.text, sizeof(how.text), "live, %s", age);
+			snprintf(first.text, sizeof(first.text), "trending, live %s", age);
 		} else {
-			takeText(how.text, sizeof(how.text), st.reason);
+			takeText(first.text, sizeof(first.text), st.reason);
 		}
-		how.color = palette[INK_DIM];
+		first.color = palette[INK_DIM];
 	} else if (bodyHasRows) {
 		// Rows with a reason over them are rows the unit cannot currently refresh, or is refreshing.
 		// The age goes first so a long reason can never clip it: "stale, 4m ago" is the part a
@@ -1061,7 +1023,7 @@ void drawBrowseStrip(const standalone::State &st, bool bodyHasRows)
 		}
 	} else {
 		takeText(first.text, sizeof(first.text), "trending");
-		first.color = palette[ACCENT];
+		first.color = palette[INK_DIM];
 	}
 	drawBar(s);
 }
@@ -1212,11 +1174,6 @@ void drawBrowse()
 	drawList(s);
 }
 
-bool introShowing()
-{
-	return standaloneIntroUntil != 0 && millis() < standaloneIntroUntil;
-}
-
 void draw()
 {
 	// Taken here whatever this paint turns out to be, so a cursor move overtaken by any other reason
@@ -1227,10 +1184,7 @@ void draw()
 	// Not gated on there being data. The browse screen explains itself: no key, no network,
 	// joining, fetching, failed, each with its own sentence, and a unit with nothing to show has
 	// more need of that screen than a unit with eight tokens on it.
-	if (introShowing()) {
-		listFrame.valid = false;
-		drawStandaloneIntro();
-	} else if (movedFrom < 0 || !drawCursorMove(movedFrom)) {
+	if (movedFrom < 0 || !drawCursorMove(movedFrom)) {
 		listFrame.valid = false;
 		drawBrowse();
 	}
@@ -1240,9 +1194,6 @@ void draw()
 
 void enter()
 {
-	// The intro is once per boot (standaloneIntroShown is not reset here), so reopening Anchor from
-	// the menu goes straight to the list somebody was reading.
-	standaloneIntroUntil = 0;
 	cursorMovedFrom = -1;
 	listFrame.valid = false;
 	// palette[] was filled before main ran, from flint's defaults, so without this the screen drew
@@ -1266,17 +1217,6 @@ void leave()
 
 void tick()
 {
-	const uint32_t now = millis();
-	// The intro is the first thing a stranger sees, so it runs the moment this view opens rather
-	// than waiting for data to arrive. It used to wait for `hasData()`, which meant a unit with no
-	// key or no network never showed it at all, the one case where somebody most needs to be told
-	// what they are holding. The fetch below starts under it, so the list is often already there
-	// when it ends.
-	if (!standaloneIntroShown) {
-		standaloneIntroShown = true;
-		standaloneIntroUntil = now + STANDALONE_INTRO_MS;
-		view::repaint();
-	}
 	// standalone::tick() rate-limits its own network attempts, so calling it every tick costs
 	// nothing on the calls that do not fetch.
 	standalone::tick();
@@ -1300,13 +1240,6 @@ void tick()
 		lastEventCount = standalone::detail().eventCount;
 		lastHoldersReason = standalone::detail().holders.reason;
 		lastActivityReason = standalone::detail().activity.reason;
-		view::repaint();
-	}
-	// Nothing else asks for a repaint on a plain clock tick, so the intro's own end needs its own
-	// one-shot: past the deadline, draw()'s guard reads standaloneIntroUntil == 0 as "not in the
-	// intro any more" the same way it reads it before the intro has ever started.
-	if (standaloneIntroUntil != 0 && now >= standaloneIntroUntil) {
-		standaloneIntroUntil = 0;
 		view::repaint();
 	}
 }
@@ -1391,48 +1324,52 @@ bool browseKey(const view::Key &k)
 
 bool key(const view::Key &k)
 {
-	// Any key ends the intro, and does only that: the press that dismisses a card is not also a
-	// press on the list under it.
-	if (introShowing()) {
-		standaloneIntroUntil = 0;
-		view::repaint();
-		return true;
-	}
 	// Anything the browse mode does not use goes back to flint.
 	return browseKey(k);
 }
 
-const view::View kAnchor = {
-    .name = "Anchor",
-    // The status bar names where the numbers came from.
-    .source = "ANCHOR",
-    // First in the menu. Written out rather than named in view.h, because a
-    // view adds itself and never edits the spine.
-    .order = 5,
+// Escape closes an open token before it leaves Market, the same as [del].
+bool back()
+{
+	if (!browseOpen) {
+		return false;
+	}
+	browseOpen = false;
+	standalone::closeDetail();
+	browseReset();
+	view::repaint();
+	return true;
+}
+
+// Market, the second of the four places (apps/shell/places.h). The other three are in places.cpp.
+const view::View kMarket = {
+    .name = shell::PLACES[1].name,
+    .source = shell::words::OS_NAME,
+    .order = 2,
+    .hint = shell::PLACES[1].hint,
     // An app pack has no id in flint's generated atlas, so it carries its own
     // bitmap. art.h is generated by flint's own icon tool: see ../README.md.
-    .art = &anchorart::ANCHOR,
+    .art = &anchorart::MARKET,
     .enter = enter,
     .leave = leave,
     .draw = draw,
     .tick = tick,
     .key = key,
+    .back = back,
 };
+
+static_assert(shell::PLACES[1].place == shell::Place::Market, "Market is the second place");
 
 }  // namespace
 
-VIEW_REGISTER(kAnchor);
+VIEW_REGISTER(kMarket);
 
-/*
- * Anchor's own colours, for everything on the unit that is not this view.
- *
- * Taken from the mark in `site/brand/favicon.svg`: #06131a ground, #5fd4e4 accent, #0d6b80 for the
- * quieter structural tones, #f7fafb ink. The same scheme the site and the tray icon wear.
- *
- * Set once at boot, before any view opens, so a unit that boots into the menu wears Anchor's brand
- * rather than flint's coral-on-black. The values are the `--cardputer-*` tokens in theme/tokens.css,
- * generated into brand_palette.h by scripts/device-theme.ts.
- */
+// Anchor OS's colours, for every screen on the unit: flint's launcher, status bar and Setup
+// included, because they all draw from flint's palette and this replaces it.
+//
+// The values are the `--os-*` roles in theme/tokens.css, the same ones the ESP32's palette maps,
+// generated into brand_palette.h by scripts/device-theme.ts. places.cpp calls this from appBegin,
+// before any view opens.
 void applyBrandPalette()
 {
 	// 0xRRGGBB from brand_palette.h, packed the way flint draws.
@@ -1451,12 +1388,4 @@ void applyBrandPalette()
 	brand.warn = pack(brand_palette::warn);
 	brand.bad = pack(brand_palette::bad);
 	ui::setPalette(brand);
-}
-
-// flint calls this once at boot, after every view has registered and before the first one opens.
-// The banner names the build, so `pio device monitor` says what is flashed.
-void view::appBegin()
-{
-	applyBrandPalette();
-	Serial.printf("app: %s\n", FIRMWARE);
 }

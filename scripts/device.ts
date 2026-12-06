@@ -987,41 +987,59 @@ function simCardputer(root: string, paths: DevicePaths, manifest: Toolchain, run
     { env },
   );
   const binary = join(env.PLATFORMIO_BUILD_DIR as string, manifest.cardputer.simEnvironment, "program");
-  runner.run(binary, ["--shot", join(output, "anchor"), "--quit-after", "1000"], {
-    cwd: output,
-    env,
-    timeoutMs: 30_000,
-  });
-  assertShot(output);
-  // Party against computer players (`apps/party/party_bots.h`), in real time: a frame is taken
-  // before each key, 420 ms apart, so "z" (which Party ignores) and "a" outside a question are
-  // there to wait. "3" opens Party from the menu.
-  const party = [
+  // Anchor OS: the launcher shows the four places of apps/shell/places.h and `1` to `4` open them;
+  // inside a place the rows are numbered and their digit opens them. Each scene is a key script
+  // played in real time: a frame is taken before each key, 420 ms apart, so "z" (which no screen
+  // here uses) is there to wait. The simulator keeps its settings and scores in a file in `output`,
+  // the way a unit keeps NVS across a boot, so the scenes run in this order and "me-stats" last
+  // shows what the party and Floor Guess scenes before it recorded.
+  const scenes: { name: string; keys: string; party?: string }[] = [
+    { name: "launcher", keys: "z" },
+    // Arrows walk the grid: right, then down.
+    { name: "launcher-move", keys: "/.z" },
+    { name: "play", keys: "1z" },
+    { name: "market", keys: "2zzz" },
+    // Open the first token, then step to Holders, then escape back out to the list.
+    { name: "market-token", keys: "2zz\\nz\\tz`z" },
+    { name: "me", keys: "3z" },
+    { name: "settings", keys: "4z" },
+    { name: "about", keys: "44z" },
+    { name: "wifi", keys: "41z`z" },
+    // Floor Guess from Play: guess, deal again after a miss, guess twice more, then escape to Play.
+    { name: "floor-guess", keys: "12z;zz\\nz;zz\\nz.zz`z" },
+    // Reflex takes any key, so the waits are presses: start, too soon, and try again.
+    { name: "reflex", keys: "13z\\nzz" },
+    // Party against computer players (`apps/party/party_bots.h`). "1" opens Play, "1" Party.
     // Host, three bots join, start, the countdown, a question, and A picked.
-    { name: "party-host", scene: "host", keys: `3zh${"z".repeat(6)}\n${"z".repeat(9)}azz` },
+    { name: "party-host", party: "host", keys: `11h${"z".repeat(6)}\\n${"z".repeat(9)}azz` },
     // Join the bot's room and play a two-round game on short clocks to the final scores.
-    { name: "party-final", scene: "quick", keys: `3z1${"a".repeat(58)}` },
+    { name: "party-final", party: "quick", keys: `11z1${"a".repeat(58)}` },
     // Join, and the bot host is switched off in round two.
-    { name: "party-hostleft", scene: "hostleft", keys: `3z1${"a".repeat(58)}` },
+    { name: "party-hostleft", party: "hostleft", keys: `11z1${"a".repeat(58)}` },
+    // Practice: the lobby against computer players, then escape back to Party's menu.
+    { name: "party-practice", keys: "11pzzzz`z" },
+    // Me after all of the above: the party games and Floor Guess answers they recorded.
+    { name: "me-stats", keys: "3z" },
   ];
-  for (const run of party) {
+  for (const scene of scenes) {
     runner.run(
       binary,
       [
         "--keys",
-        run.keys,
+        scene.keys,
         "--shot",
-        join(output, run.name),
+        join(output, scene.name),
         "--quit-after",
-        String(run.keys.length * 420 + 1500),
+        String(scene.keys.length * 420 + 1500),
       ],
       {
         cwd: output,
-        env: { ...env, ANCHOR_PARTY_SIM: run.scene },
+        env: scene.party ? { ...env, ANCHOR_PARTY_SIM: scene.party } : env,
         timeoutMs: 60_000,
       },
     );
   }
+  assertShot(output);
   hostChecks(
     root,
     join(paths.platformioLibdeps, manifest.cardputer.simEnvironment, "ArduinoJson", "src"),
@@ -1047,6 +1065,18 @@ function keypadTaps(points: string[]): string[] {
   return points.flatMap((point) => ["--tap", point]);
 }
 
+/**
+ * Keypad taps written against the keypad's old rectangle (y 152 to 428), moved onto its current one
+ * (y 128 to 428, under the header row). Columns did not move. Each key is still hit inside its own
+ * bounds: the rows only grew.
+ */
+function keys(points: string[]): string[] {
+  return points.map((point) => {
+    const [x, y] = point.split(",").map(Number);
+    return `${x},${Math.round(128 + ((y - 152) * 300) / 276)}`;
+  });
+}
+
 function simEsp32(root: string, paths: DevicePaths, manifest: Toolchain, runner: CommandRunner): void {
   doctorEsp32(paths, manifest, runner);
   const output = join(paths.sim, "esp32");
@@ -1063,44 +1093,100 @@ function simEsp32(root: string, paths: DevicePaths, manifest: Toolchain, runner:
   hostChecks(root, join(paths.arduinoUser, "libraries", "ArduinoJson", "src"), runner);
   // Exercise the real LVGL screens with scripted input. Fixture data and credentials only.
   const binary = join(root, "apps", "esp32", "sim", "build", "pulse-lvgl-sim");
+  // Home is a 2x2 grid of the four places; each opens with one tap. Every screen keeps the touch
+  // grid (pulse_design.h), and the simulator fails a run whose final screen breaks it.
+  const home = { play: "99,209", market: "269,209", me: "99,359", settings: "269,359" };
+  const back = "68,56";
+  const toTrending = `${home.market} 184,182`;
+  const toWifi = `${home.settings} 99,182`;
+  const toParty = `${home.play} 184,182`;
+  const toFloor = `${home.play} 184,350`;
+  const crowded = Array.from(
+    { length: 32 },
+    (_, i) => `Conference-${i.toString().padStart(2, "0")}-long-network-name:-${35 + i}`,
+  ).join(",");
   const cases = [
-    { name: "explore", taps: "295,46", labels: ["Explore", "STONK  $0.2400", "solana  \u2022  -4.58%"] },
-    { name: "token", taps: "295,46 135,148", labels: ["STONK", "Price", "$0.2400"] },
+    {
+      name: "home",
+      taps: "",
+      extra: ["--battery", "78"],
+      labels: ["Play", "Market", "Me", "Settings", "Moon", "78%"],
+    },
+    { name: "play", taps: home.play, labels: ["Play", "Party", "Floor Guess"] },
+    { name: "market", taps: home.market, labels: ["Market", "Trending", "Spin"] },
+    {
+      name: "me",
+      taps: home.me,
+      labels: ["Me", "Moon", "Halo", "Party points", "Best guess streak", "0 of 0"],
+    },
+    // The name is Party's name, changed here: Moon is followed by Gem.
+    { name: "me-name", taps: `${home.me} 99,164`, labels: ["Gem"] },
+    { name: "settings", taps: home.settings, labels: ["Settings", "Wi-Fi", "Sound", "Brightness", "About"] },
+    { name: "sound", taps: `${home.settings} 269,182`, labels: ["Sound", "Quiet"] },
+    { name: "brightness", taps: `${home.settings} 99,350`, labels: ["Brightness", "High"] },
+    {
+      name: "about",
+      taps: `${home.settings} 269,350`,
+      extra: ["--battery", "82"],
+      labels: ["About", "Anchor", "ESP32-S3 AMOLED 1.8", "Power off"],
+    },
+    // Switching the unit off: Settings, About, Power off, and the confirmation on the top layer.
+    {
+      name: "power-from-about",
+      taps: `${home.settings} 269,350 184,380`,
+      extra: ["--battery", "82"],
+      labels: ["Power off?", "Power off", "Cancel"],
+    },
+    // The battery chip on home still answers a long hold, for whoever already knows it.
+    {
+      name: "power-from-home",
+      taps: "",
+      extra: ["--battery", "82", "--hold", "262,26,3500", "--wait"],
+      labels: ["Power off?", "Power off", "Cancel"],
+    },
+    { name: "explore", taps: toTrending, labels: ["Trending", "STONK  $0.2400", "solana  •  -4.58%"] },
+    { name: "token", taps: `${toTrending} 184,184`, labels: ["STONK", "Price", "$0.2400"] },
     {
       name: "lost-detail",
       thenFeed: "lost",
-      taps: "295,46 135,148",
+      taps: `${toTrending} 184,184`,
       labels: ["STONK", "Price", "$0.2400"],
       extra: ["--expect-visible-prefix", "Saved / stale |"],
     },
-    { name: "back", taps: "295,46 135,148 70,398", labels: ["Explore"] },
-    { name: "portfolio", taps: "295,46 180,398", labels: ["Portfolio", "Total | 6 of 6 wallets", "$3,125"] },
+    { name: "back", taps: `${toTrending} 184,184 ${back}`, labels: ["Trending"] },
+    // A swipe in from the left edge is Back too: token to Trending, and Market to home.
     {
-      name: "partial",
-      feed: "portfolio-partial",
-      taps: "295,46 180,398",
-      labels: ["Portfolio", "Total | 4 of 6 wallets", "$3,033"],
+      name: "swipe-back",
+      taps: `${toTrending} 184,184`,
+      extra: ["--drag", "6,240,220,240,240", "--wait"],
+      labels: ["Trending", "STONK  $0.2400"],
     },
-    { name: "wifi", taps: "295,46 295,398", labels: ["Wi-Fi", "Rescan", "Hidden"] },
+    {
+      name: "swipe-home",
+      taps: home.market,
+      extra: ["--drag", "6,240,220,240,240", "--wait"],
+      labels: ["Me", "Settings"],
+    },
+    { name: "wifi", taps: toWifi, labels: ["Wi-Fi", "Rescan", "Hidden network..."] },
     // Network names must be readable whole. At the larger row font the signal and security text
     // once shared the name's line and cut "Skylark Cafe" to "Skylar...".
     {
       name: "wifi-names",
       networks: "HomeNet:-42,Skylark Cafe:-58:open",
-      taps: "295,46 295,398",
+      taps: toWifi,
       labels: ["HomeNet", "Skylark Cafe", "-58 dBm  open"],
     },
     {
       name: "forget-cancel",
-      taps: "295,46 295,398",
-      extra: ["--wait", "--tap", "130,185", "--tap", "270,320"],
+      taps: toWifi,
+      extra: ["--wait", "--tap", "184,390", "--tap", "270,317"],
       labels: ["Wi-Fi", "Forget saved networks..."],
       savedAfter: true,
     },
     {
       name: "forget-confirm",
-      taps: "295,46 295,398",
-      extra: ["--wait", "--tap", "130,185", "--tap", "90,320"],
+      taps: toWifi,
+      extra: ["--wait", "--tap", "184,390", "--tap", "90,317"],
       labels: ["Wi-Fi"],
       savedAfter: false,
     },
@@ -1108,45 +1194,49 @@ function simEsp32(root: string, paths: DevicePaths, manifest: Toolchain, runner:
     // groups, both cases, a symbol, and digits. The saved profile must hold exactly what was typed.
     {
       name: "keypad-chooser",
-      taps: "295,46 295,398",
-      extra: ["--wait", "--tap", "180,398", "--tap", "304,254"],
-      labels: ["Hidden network"],
+      taps: toWifi,
+      extra: ["--wait", "--tap", "184,292", ...keypadTaps(keys(["304,254"]))],
+      labels: ["Hidden network: type its name"],
     },
     {
       name: "keypad-join",
-      taps: "295,46 295,398",
+      taps: toWifi,
       extra: [
         "--wait",
         "--tap",
-        "180,398",
+        "184,292",
         // "Demo": D from def's upper row, then e, m, o, and a stray e removed with a slow 700 ms press
         // on delete, which must remove exactly one character. Delete once fired on press and repeated
         // from 400 ms, so that press removed three, the name became "De" and the join failed. Next.
-        ...keypadTaps(["184,183", "49,290", "184,183", "184,195", "184,254", "64,195", "184,254", "304,195"]),
-        ...keypadTaps(["184,183", "184,195"]),
+        ...keypadTaps(
+          keys(["184,183", "49,290", "184,183", "184,195", "184,254", "64,195", "184,254", "304,195"]),
+        ),
+        ...keypadTaps(keys(["184,183", "184,195"])),
         "--hold",
-        "226,396,700",
-        ...keypadTaps(["319,396"]),
+        `${keys(["226,396"])[0]},700`,
+        ...keypadTaps(keys(["319,396"])),
         // "Pass-123": P, a, s, s; the symbol page's ". , - _" for "-"; letters, digits, 1 2 3. Join.
-        ...keypadTaps([
-          "304,254",
-          "49,290",
-          "64,183",
-          "64,195",
-          "304,254",
-          "319,195",
-          "304,254",
-          "319,195",
-          "139,396",
-          "64,183",
-          "229,219",
-          "49,396",
-          "49,396",
-          "64,183",
-          "184,183",
-          "304,183",
-          "319,396",
-        ]),
+        ...keypadTaps(
+          keys([
+            "304,254",
+            "49,290",
+            "64,183",
+            "64,195",
+            "304,254",
+            "319,195",
+            "304,254",
+            "319,195",
+            "139,396",
+            "64,183",
+            "229,219",
+            "49,396",
+            "49,396",
+            "64,183",
+            "184,183",
+            "304,183",
+            "319,396",
+          ]),
+        ),
         "--wait",
         "--wait",
       ],
@@ -1157,41 +1247,44 @@ function simEsp32(root: string, paths: DevicePaths, manifest: Toolchain, runner:
     // minute after boot, so this run lasts just past that.
     {
       name: "health",
-      taps: "295,46",
+      taps: toTrending,
       extra: ["--quit-after", "61500", "--expect-serial", "anchor-pulse-lvgl: health up=6"],
-      labels: ["Explore"],
+      labels: ["Trending"],
     },
-    // A unit with nothing saved, which is how the first Waveshare unit arrived: the first tap opens
-    // Wi-Fi, a listed network is picked, "password" is typed on the keypad, and the join is saved.
+    // A unit with nothing saved, which is how the first Waveshare unit arrived: Wi-Fi opens by
+    // itself, a listed network is picked, "password" is typed on the keypad, and the join is saved.
     {
       name: "first-join",
       unprovisioned: true,
       networks: "HomeNet:-42,Skylark Cafe:-58:open",
       feed: "no-credentials",
-      taps: "180,300",
+      taps: "",
       extra: [
         "--wait",
         "--wait",
-        ...keypadTaps([
-          "180,136",
-          "304,254",
-          "49,195",
-          "64,183",
-          "64,195",
-          "304,254",
-          "319,195",
-          "304,254",
-          "319,195",
-          "184,325",
-          "49,195",
-          "184,254",
-          "304,195",
-          "304,254",
-          "229,195",
-          "184,183",
-          "64,195",
-          "319,396",
-        ]),
+        "--tap",
+        "184,184",
+        ...keypadTaps(
+          keys([
+            "304,254",
+            "49,195",
+            "64,183",
+            "64,195",
+            "304,254",
+            "319,195",
+            "304,254",
+            "319,195",
+            "184,325",
+            "49,195",
+            "184,254",
+            "304,195",
+            "304,254",
+            "229,195",
+            "184,183",
+            "64,195",
+            "319,396",
+          ]),
+        ),
         "--wait",
         "--wait",
         "--wait",
@@ -1199,109 +1292,99 @@ function simEsp32(root: string, paths: DevicePaths, manifest: Toolchain, runner:
       labels: ["Connected", "HomeNet"],
       nvsIncludes: "70617373776f7264",
     },
-    // The companion is the home screen. It says the portfolio first, and a tap on the character
-    // moves it on to the top trending token. `--companion` is kept so these still open it in a
-    // build with PULSE_COMPANION_HOME=0.
+    // The companion on home says the top trending token, and says it again after a place is left.
     {
       name: "companion",
-      taps: "20,440",
-      extra: ["--companion"],
-      labels: ["Your wallets: $3,125 (6 of 6)", "+3.54% today"],
-    },
-    // Leaving the companion deletes its objects; coming back must rebuild them with the same reading.
-    {
-      name: "companion-return",
-      taps: "295,46 70,398",
-      extra: ["--companion"],
-      labels: ["Your wallets: $3,125 (6 of 6)", "+3.54% today"],
-    },
-    // The pool's tightest moment, reached from the companion. Built once and kept, the companion made
-    // this scan run out of LVGL pool and crash.
-    {
-      name: "companion-crowded",
-      networks: Array.from(
-        { length: 32 },
-        (_, i) => `Conference-${i.toString().padStart(2, "0")}-long-network-name:-${35 + i}`,
-      ).join(","),
-      taps: "295,46 295,398",
-      extra: ["--companion", "--wait", "--tap", "180,398"],
-      labels: ["Hidden network"],
-    },
-    // Switching the unit off has to work from whatever screen is home. The chip is the companion's
-    // own, and the confirmation draws on the top layer over it.
-    {
-      name: "power-from-home",
       taps: "",
-      extra: ["--battery", "82", "--hold", "270,410,3500", "--wait"],
-      labels: ["Power off?", "Power off", "Cancel"],
-    },
-    {
-      name: "companion-tap",
-      taps: "184,180",
-      extra: ["--companion", "--lead", "3000"],
+      extra: ["--lead", "3000"],
       labels: ["STONK is trending", "$0.2400, -4.58% today"],
     },
-    // The gear on the home screen opens Settings.
-    { name: "settings", taps: "46,46", labels: ["Settings", "Face", "Wi-Fi", "Done"] },
-    // Settings, Face, the right arrow once, and "Use this": the choice is saved and Settings says so.
+    {
+      name: "companion-return",
+      taps: `${home.market} ${back}`,
+      labels: ["STONK is trending", "$0.2400, -4.58% today"],
+    },
+    // The pool's tightest moment: a 32-network scan opened from home.
+    {
+      name: "wifi-crowded",
+      networks: crowded,
+      taps: toWifi,
+      extra: ["--wait"],
+      labels: ["32 networks, strongest first."],
+    },
+    // A swipe up the crowded list scrolls it and lights no row on the way. The theme's pressed
+    // darken and grow landed at touch-down, before the 10 px scroll threshold, so every swipe flashed
+    // the row it started on.
+    {
+      name: "wifi-drag",
+      networks: crowded,
+      taps: toWifi,
+      extra: ["--wait", "--expect-steady-drag", "--drag", "180,320,180,150,400", "--wait"],
+      labels: ["32 networks, strongest first."],
+    },
+    // Me, Face, a tap on the face for the next one, and "Use this face": Me says the new face, and
+    // home wears it.
     {
       name: "face-pick",
-      taps: "46,46 184,126 330,170 269,400",
-      extra: ["--expect-visible-prefix", "Visor"],
-      labels: ["Settings", "Face"],
+      taps: `${home.me} 269,164 184,188 184,380`,
+      labels: ["Me", "Visor"],
     },
-    // Settings, Wallets, Add, a username, and the keypad's Add key: the name is looked up and the
-    // wallet joins the one the build came with, under the name that was typed.
-    {
-      name: "wallet-add",
-      taps: "46,46 184,206 269,400 type:ryanryanryanryan 310,400",
-      extra: ["--wait", "--wait", "--expect-visible-prefix", "0xfba6"],
-      labels: ["Wallets", "ryanryanryanryan", "2 wallets, added up on home"],
-    },
-    // A name OpenSea does not know is said to be unknown, and nothing is added.
-    {
-      name: "wallet-unknown",
-      taps: "46,46 184,206 269,400 type:nosuchname 310,400",
-      extra: ["--wait", "--wait"],
-      labels: ["Add a wallet", "Not found on OpenSea."],
-    },
-    // Done from there goes home, which is rebuilt wearing the chosen face and still reading.
     {
       name: "face-home",
-      taps: "46,46 184,126 330,170 269,400 184,400",
-      labels: ["Explore", "Your wallets: $3,125 (6 of 6)"],
+      taps: `${home.me} 269,164 184,188 184,380 ${back}`,
+      labels: ["Play", "STONK is trending"],
     },
-    // Party: a desk of computer players from `apps/party/party_bots.h` over the real protocol. The
-    // companion's Party button opens it; Host a room, the bots join, Start, a pick, the reveal, the
-    // final scores, and a joined room whose host is switched off.
-    { name: "party-home", taps: "160,410", labels: ["Host a room", "Deck: OpenSea trending, 2026-12-05"] },
+    // Floor Guess from Play, then four calls, and Me counts them.
+    { name: "floor", taps: toFloor, labels: ["Floor Guess", "Higher", "Lower"] },
+    {
+      name: "floor-stats",
+      taps: `${toFloor} 99,380 99,380 99,380 99,380 ${back} ${back} ${home.me}`,
+      labels: ["Me", "Best guess streak", "Guesses right", "33%"],
+      nvsIncludes: "me/stats\t",
+    },
+    { name: "spin", taps: `${home.market} 184,350`, labels: ["Spin", "Flick the wheel"] },
+    // Party: a desk of computer players from `apps/party/party_bots.h` over the real protocol.
+    // Play, Party; Host a room, the bots join, Start, a pick, the reveal, the final scores, which go
+    // to Me's stats, the rooms list, practice, and a joined room whose host is switched off.
+    {
+      name: "party-home",
+      taps: toParty,
+      labels: [
+        "Party",
+        "You are Moon",
+        "Join",
+        "Practice",
+        "Host a room",
+        "Deck: OpenSea trending, 2026-12-05",
+      ],
+    },
     {
       name: "party-lobby",
-      taps: "184,200",
+      taps: "184,380",
       extra: ["--party", "host", "--wait", "--wait", "--expect-visible-prefix", "Start"],
       labels: ["Moon's room", "Deck: OpenSea trending, 2026-12-05"],
     },
     {
       name: "party-question",
-      taps: "184,200",
-      extra: ["--party", "host", "--wait", "--wait", "--tap", "184,388", "--wait", "--wait", "--wait"],
+      taps: "184,380",
+      extra: ["--party", "host", "--wait", "--wait", "--tap", "184,380", "--wait", "--wait", "--wait"],
       labels: ["Higher price?", "Tap the bigger one", "neet", "CLAUDIA"],
     },
     {
       name: "party-answered",
-      taps: "184,200",
+      taps: "184,380",
       extra: [
         "--party",
         "host",
         "--wait",
         "--wait",
         "--tap",
-        "184,388",
+        "184,380",
         "--wait",
         "--wait",
         "--wait",
         "--tap",
-        "100,220",
+        "99,246",
         // Half a second after the pick, before the bots have all answered and the round reveals.
         "--quit-after",
         "10400",
@@ -1310,19 +1393,19 @@ function simEsp32(root: string, paths: DevicePaths, manifest: Toolchain, runner:
     },
     {
       name: "party-reveal",
-      taps: "184,200",
+      taps: "184,380",
       extra: [
         "--party",
         "host",
         "--wait",
         "--wait",
         "--tap",
-        "184,388",
+        "184,380",
         "--wait",
         "--wait",
         "--wait",
         "--tap",
-        "100,220",
+        "99,246",
         // The round reveals once every bot has answered; stop inside its four seconds.
         "--quit-after",
         "13000",
@@ -1333,54 +1416,46 @@ function simEsp32(root: string, paths: DevicePaths, manifest: Toolchain, runner:
     },
     {
       name: "party-final",
-      taps: "184,200",
+      taps: "184,380",
       extra: [
         "--party",
         "host",
         "--gap",
         "4000",
         "--tap",
-        "184,388",
-        ...Array.from({ length: 30 }, () => ["--tap", "100,220"]).flat(),
+        "184,380",
+        ...Array.from({ length: 30 }, () => ["--tap", "99,246"]).flat(),
         "--expect-visible-prefix",
         "Fren wins",
       ],
       labels: ["Play again", "Moon", "970"],
+      nvsIncludes: "me/stats\t",
+    },
+    {
+      name: "party-rooms",
+      taps: "99,194",
+      extra: ["--party", "join", "--wait", "--wait", "--expect-visible-prefix", "Kraken's room"],
+      labels: ["Rooms nearby"],
+    },
+    {
+      name: "party-practice",
+      taps: "269,194",
+      extra: ["--party", "host", "--wait", "--wait", "--expect-visible-prefix", "Start"],
+      labels: ["Practice with bots, deck 2026-12-05"],
     },
     {
       name: "party-hostleft",
-      taps: "184,298",
+      taps: "99,194",
       extra: [
         "--party",
         "hostleft",
         "--gap",
         "3000",
-        ...Array.from({ length: 10 }, () => ["--tap", "270,220"]).flat(),
+        "--tap",
+        "184,152",
+        ...Array.from({ length: 10 }, () => ["--tap", "269,246"]).flat(),
       ],
       labels: ["Host left", "Kraken's room went quiet.", "Back to Party"],
-    },
-    {
-      name: "wifi-crowded",
-      networks: Array.from(
-        { length: 32 },
-        (_, i) => `Conference-${i.toString().padStart(2, "0")}-long-network-name:-${35 + i}`,
-      ).join(","),
-      taps: "295,46 295,398",
-      extra: ["--wait", "--tap", "180,398"],
-      labels: ["Hidden network"],
-    },
-    // A swipe up the crowded list scrolls it and lights no row on the way. The theme's pressed
-    // darken and grow landed at touch-down, before the 10 px scroll threshold, so every swipe flashed
-    // the row it started on.
-    {
-      name: "wifi-drag",
-      networks: Array.from(
-        { length: 32 },
-        (_, i) => `Conference-${i.toString().padStart(2, "0")}-long-network-name:-${35 + i}`,
-      ).join(","),
-      taps: "295,46 295,398",
-      extra: ["--wait", "--expect-steady-drag", "--drag", "180,320,180,130,400", "--wait"],
-      labels: ["32 networks, strongest first."],
     },
   ];
   for (const scenario of cases) {

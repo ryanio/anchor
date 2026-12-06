@@ -41,7 +41,7 @@ statement grows a row. Two views landing at once never touch the same file.
 
 ## Lifecycle
 
-Five hooks, all optional, all called from `view::loop` on the Arduino task:
+Six hooks, all optional, all called from `view::loop` on the Arduino task:
 
 | Hook | When | What belongs in it |
 |---|---|---|
@@ -50,12 +50,15 @@ Five hooks, all optional, all called from `view::loop` on the Arduino task:
 | `draw` | after `view::repaint()`, and once on open | paint the body, top to bottom |
 | `key` | one key, once, on the pass it fired | move a cursor, page, type |
 | `leave` | the view closes | give back sprites and buffers, cancel what is in flight |
+| `back` | escape or G0 while open | return true after backing out of a sub-screen of your own; false goes to the menu |
 
 Rules the loop enforces so a view cannot get them wrong:
 
 - **Every view has an exit.** The backtick, and the G0 button, return to the
-  menu before a view sees them. Fn and backtick together reach the view as a
-  plain backtick, for text entry.
+  menu before a view's `key` sees them. A view with a `back` hook is asked
+  first and may step back inside itself (a detail, a list), but at its own top
+  level it returns false and the menu comes back. Fn and backtick together
+  reach the view as a plain backtick, for text entry.
 - **`draw` paints, `tick` decides.** `draw` runs when something asked for a
   repaint. Call `view::repaint()` when your data changed and let the loop pick
   the moment. The menu is the one screen that draws between repaints.
@@ -76,6 +79,8 @@ Rules the loop enforces so a view cannot get them wrong:
 | Colour | `ui.h` | the ten names every screen draws with, and `setPalette` to move all ten |
 | Settings | `store.h` | typed key value pairs in NVS. Take a prefix, write on change |
 | Input | `view.h` | one `Key` per pass, with the arrows already decoded |
+| Layout | `ui.h` | `ui::header` (title and a small reading at its right) and `ui::hint` (the bottom line of keycaps), the three part screen an OS built on flint uses |
+| Hosting | `view.h` | `view::find(name)` returns any compiled view, in the menu or not, so a screen can host another view's hooks; `view::setHome` names the system in the launcher and status bar |
 | Motion | `motion.h` | tilt and shake, on settled axes. Never read `M5.Imu` directly |
 | Network | `net.h`, `rest.h` | TLS, JSON with a filter so a payload never lands whole in RAM |
 | Notes | `view::note` | a short line in the status bar: fetching, saved, no wifi |
@@ -98,8 +103,13 @@ publication.
 
 ## Profiles: which apps a build ships
 
-Every view stays in the tree. A profile decides which ones register, so one
-firmware can be the whole of flint or a single app appliance.
+Every view stays in the tree. A profile decides which ones are in the menu, so
+one firmware can be the whole of flint or a single app appliance. A view left
+out of the menu is still compiled and still reachable through `view::find`.
+
+The menu is a carousel. A build with four views or fewer gets a grid of tiles
+instead, every one on screen at once, each with its icon, its name and the
+digit that opens it, and the selected one's `hint` on the line under them.
 
 ```bash
 pio run -e cardputer-adv          # every view

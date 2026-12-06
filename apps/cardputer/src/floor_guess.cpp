@@ -2,9 +2,9 @@
 #include <string.h>
 
 #include "../../games/floor_rules.h"
+#include "os.h"
 #include "snapshot_rows.h"
 #include "standalone.h"
-#include "store.h"
 #include "ui.h"
 #include "view.h"
 
@@ -12,7 +12,8 @@
 //
 // One card is face up with a reading on it, 24h volume or the 24h move. The next card is face down.
 // Up (or [H]) says its reading is higher, down (or [L]) says lower. Right, and the new card becomes
-// the one to beat; wrong, and the streak ends. The best streak is kept on the unit.
+// the one to beat; wrong, and the streak ends. Every answer goes into your scores (os::stats, shown
+// in Me), and the best streak there is the one this screen plays for.
 //
 // The cards are Anchor's own trending rows: this view runs standalone.cpp's fetch exactly as the
 // Anchor view does (enter, tick, leave), so it asks OpenSea nothing Anchor does not already ask, on
@@ -50,10 +51,8 @@ uint32_t phaseAt = 0;
 int streak = 0;
 int best = 0;
 bool newBest = false;
-bool sound = true;
 floor_rules::Dice dice;
 
-constexpr const char *BEST_KEY = "floor.best";
 // How long a right answer stays up before the next card is dealt. A wrong one waits for a key.
 constexpr uint32_t RIGHT_HOLD_MS = 1100;
 
@@ -70,38 +69,6 @@ const char *metricName()
 const char *nameOf(const Token &t)
 {
 	return t.symbol[0] != '\0' ? t.symbol : t.name;
-}
-
-// ------------------------------------------------------------------------ sound
-//
-// The same speaker calls Calm makes (flint/examples/calm.cpp): Speaker.begin and a volume on enter,
-// then tone(). Two short notes up for right, two down for wrong. A queue of two is all it needs:
-// tone() replaces whatever is playing, so the second note waits in tick() for the first to end.
-struct Note {
-	float hz;
-	uint16_t ms;
-};
-Note queued = {0, 0};
-uint32_t queuedAt = 0;
-
-void play(Note first, Note second)
-{
-	if (!sound) {
-		return;
-	}
-	M5Cardputer.Speaker.tone(first.hz, first.ms);
-	queued = second;
-	queuedAt = millis() + first.ms;
-}
-
-void tickSound()
-{
-	if (queued.ms != 0 && millis() >= queuedAt) {
-		if (sound) {
-			M5Cardputer.Speaker.tone(queued.hz, queued.ms);
-		}
-		queued = {0, 0};
-	}
 }
 
 // ------------------------------------------------------------------------- deal
@@ -154,24 +121,25 @@ void guess(bool higher)
 	phaseAt = millis();
 	if (right) {
 		streak++;
-		if (streak > best) {
-			best = streak;
-			newBest = true;
-			store::setInt(BEST_KEY, best);
-		}
+	}
+	if (os::recordFloorAnswer(right, right ? (uint16_t)streak : 0)) {
+		newBest = true;
+	}
+	best = os::stats().floorBest;
+	if (right) {
 		phase = Phase::Right;
-		play({1046.5f, 70}, {1568.0f, 120});
+		os::right();
 	} else {
 		phase = Phase::Wrong;
-		play({233.1f, 90}, {174.6f, 220});
+		os::wrong();
 	}
 	view::repaint();
 }
 
 // ------------------------------------------------------------------------- draw
 
-constexpr int CARD_Y = 30;
-constexpr int CARD_H = 58;
+constexpr int CARD_Y = 37;
+constexpr int CARD_H = 56;
 constexpr int CARD_W = 104;
 constexpr int LEFT_X = 6;
 constexpr int RIGHT_X = ui::W - 6 - CARD_W;
@@ -201,7 +169,7 @@ void drawCard(int x, const Token &t, bool faceUp, uint16_t readingColour, uint16
 			g.setFont(&fonts::Font2);
 		}
 	}
-	ui::clip(text, mid, CARD_Y + 34, CARD_W - 8, readingColour, ui::PANEL,
+	ui::clip(text, mid, CARD_Y + 32, CARD_W - 8, readingColour, ui::PANEL,
 	         textdatum_t::top_center);
 }
 
@@ -211,22 +179,15 @@ void draw()
 	ui::clearBody();
 
 	// Header: the name, and the two numbers a player is playing for.
-	g.setFont(&fonts::Font2);
-	ui::clip("Floor Guess", 4, 1, 120, ui::CORAL, ui::BG, textdatum_t::top_left);
 	char score[32];
 	snprintf(score, sizeof(score), "streak %d  best %d", streak, best);
-	g.setFont(&fonts::Font0);
-	ui::clip(score, ui::W - 4, 5, 116, newBest ? ui::GOOD : ui::DIM, ui::BG,
-	         textdatum_t::top_right);
-	g.drawFastHLine(0, 17, ui::W, ui::RULE);
+	ui::header("Floor Guess", score, newBest ? ui::GOOD : ui::DIM);
 
 	if (phase == Phase::NoDeck) {
 		g.setFont(&fonts::Font2);
 		ui::clip("no two tokens to compare", ui::W / 2, 52, ui::W - 8, ui::DIM, ui::BG,
 		         textdatum_t::top_center);
-		g.setFont(&fonts::Font0);
-		ui::clip("[ok] deals again", ui::W / 2, 74, ui::W - 8, ui::DIM, ui::BG,
-		         textdatum_t::top_center);
+		ui::hint("[ok] deals again", "[esc] back");
 		return;
 	}
 
@@ -257,7 +218,7 @@ void draw()
 		snprintf(line, sizeof(line), "nope. streak was %d   [ok] again", streak);
 		colour = ui::BAD;
 	}
-	ui::clip(line, ui::W / 2, CARD_Y + CARD_H + 6, ui::W - 8, colour, ui::BG,
+	ui::clip(line, ui::W / 2, CARD_Y + CARD_H + 4, ui::W - 8, colour, ui::BG,
 	         textdatum_t::top_center);
 
 	// Where the cards came from, always: a saved deck is a different claim from a live one.
@@ -267,11 +228,10 @@ void draw()
 	} else {
 		snprintf(source, sizeof(source), "snapshot %s, not live", snapshot_rows::date());
 	}
-	const int bottom = ui::BODY_H - 12;
-	ui::clip(source, 4, bottom, 150, deckLive ? ui::DIM : ui::WARN, ui::BG,
+	ui::hint(nullptr, "[esc] back");
+	g.setFont(&fonts::Font0);
+	ui::clip(source, 4, ui::HINT_Y + 1, 150, deckLive ? ui::DIM : ui::WARN, ui::BG,
 	         textdatum_t::top_left);
-	ui::clip(sound ? "[M] sound on" : "[M] sound off", ui::W - 4, bottom, 92, ui::DIM, ui::BG,
-	         textdatum_t::top_right);
 }
 
 // --------------------------------------------------------------------- lifecycle
@@ -279,9 +239,7 @@ void draw()
 void enter()
 {
 	standalone::enter();
-	M5Cardputer.Speaker.begin();
-	M5Cardputer.Speaker.setVolume(80);
-	best = (int)store::getInt(BEST_KEY, 0);
+	best = os::stats().floorBest;
 	dice.stir(millis());
 	newGame();
 }
@@ -289,8 +247,7 @@ void enter()
 void leave()
 {
 	standalone::leave();
-	M5Cardputer.Speaker.stop();
-	queued = {0, 0};
+	os::stopSound();
 }
 
 void tick()
@@ -298,7 +255,7 @@ void tick()
 	// Anchor's own fetch, so the next game can deal live cards. It only publishes finished work and
 	// wakes the background worker; nothing here waits on the network.
 	standalone::tick();
-	tickSound();
+	os::tickSound();
 	if (phase == Phase::Right && millis() - phaseAt >= RIGHT_HOLD_MS) {
 		shown = next;
 		newBest = false;
@@ -310,14 +267,6 @@ void tick()
 bool key(const view::Key &k)
 {
 	dice.stir(millis());
-	if ((k.ch == 'm' || k.ch == 'M') && !k.fn) {
-		sound = !sound;
-		if (!sound) {
-			M5Cardputer.Speaker.stop();
-		}
-		view::repaint();
-		return true;
-	}
 	if (phase == Phase::Guessing) {
 		const bool higher = k.up || k.ch == 'h' || k.ch == 'H';
 		const bool lower = k.down || k.ch == 'l' || k.ch == 'L';
@@ -343,8 +292,8 @@ bool key(const view::Key &k)
 
 const view::View kFloorGuess = {
     .name = "Floor Guess",
-    .source = "OPENSEA",
-    // Right after Anchor in the menu, because it is the same data with a game on top.
+    .source = shell::words::OS_NAME,
+    // Not in the launcher: Play lists it (places.cpp) and hosts it.
     .order = 6,
     .icon = icons::LANDMARK,
     .enter = enter,

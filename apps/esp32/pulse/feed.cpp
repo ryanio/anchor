@@ -263,11 +263,10 @@ uint32_t lastWalletCheck = 0;
  * writer per namespace, because two credential stores on one device is how a unit ends up replaying
  * something that never worked. This module only ever *reads* both.
  *
- * The Wallets screen (`pulse/pulse_wallets.cpp`) is the one writer, from 2026-09-26: an OpenSea
- * username, an ENS name or an address typed on the glass, resolved by `lookupStart` below, and kept
- * as `list` with the typed `names` beside it. It calls `reloadWallets()` after writing, so the next
- * tick reads the change rather than the next minute's recheck. A unit nobody has edited has no
- * `list` key and runs on the compiled-in list.
+ * A Wallets screen was the one writer from 2026-09-26 until the one-OS redesign took wallets off
+ * this unit's menus: an OpenSea username, an ENS name or an address typed on the glass, resolved by
+ * `lookupStart` below, and kept as `list` with the typed `names` beside it. A list written then is
+ * still read. A unit nobody has edited has no `list` key and runs on the compiled-in list.
  */
 struct WalletConfig : anchor_wallets::Config {
 	uint32_t revision;

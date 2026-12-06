@@ -19,6 +19,7 @@ bool usb_known = false;
 bool usb_before = false;
 Offset drift = {0, 0};
 char banner[96] = "charm: not started";
+uint8_t awake = AWAKE_PERCENT;
 
 void apply(Screen next)
 {
@@ -33,7 +34,7 @@ void apply(Screen next)
 		return;
 	}
 	if (hooks.brightness != nullptr) {
-		hooks.brightness(next == Screen::Dim ? DIM_PERCENT : AWAKE_PERCENT);
+		hooks.brightness(next == Screen::Dim ? (awake < DIM_PERCENT ? awake : DIM_PERCENT) : awake);
 	}
 	if (before == Screen::Off) Serial.printf("anchor-pulse-lvgl: screen on\n");
 }
@@ -132,6 +133,18 @@ void tick(uint32_t now, const pulse_power::Battery &battery)
 		drift = next;
 		pulse_companion::drift(drift.x, drift.y);
 	}
+}
+
+void setBrightness(uint8_t percent)
+{
+	if (percent > 100) percent = 100;
+	awake = percent;
+	if (shown == Screen::Awake && hooks.brightness != nullptr) hooks.brightness(awake);
+}
+
+uint8_t brightness()
+{
+	return awake;
 }
 
 const char *describe()

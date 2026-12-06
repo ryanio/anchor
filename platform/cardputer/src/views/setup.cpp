@@ -166,7 +166,7 @@ void drawStatus()
 {
 	char text[48];
 	ui::clearBody();
-	ui::title("Setup");
+	ui::header("Wi-Fi", stateText(), stateColor());
 
 	// The saved name is only "wifi" while the unit is actually on it. Out of range of it, this line
 	// read "wifi  <name>" in white above "joining", which looked like being connected to it.
@@ -193,6 +193,7 @@ void drawStatus()
 		ui::line(3 + i, ACTIONS[i], color, 24);
 		ui::icon(ACTION_ICONS[i], 5, ui::TITLE_H + (3 + i) * ui::LINE_H + 2, color);
 	}
+	ui::hint("[ok] picks", "[esc] back");
 }
 
 void drawPicking()
@@ -201,30 +202,29 @@ void drawPicking()
 	ui::clearBody();
 
 	if (scanning) {
-		ui::title("Networks");
+		ui::header("Networks", "looking");
 		ui::line(1, "  looking around", ui::DIM);
 		ui::spinner(SPIN_X, SPIN_PICKING_Y);
+		ui::hint(nullptr, "[esc] back");
 		return;
 	}
 
 	if (scanFailed) {
-		ui::title("Networks");
+		ui::header("Networks");
 		ui::line(1, "  the scan did not run", ui::WARN);
-		ui::line(3, "  [ok] scans again", ui::DIM);
-		ui::line(4, "  [del] goes back", ui::DIM);
+		ui::hint("[ok] scans again", "[esc] back");
 		return;
 	}
 
 	if (listed == 0) {
-		ui::title("Networks");
+		ui::header("Networks");
 		ui::line(1, "  nothing found", ui::DIM);
-		ui::line(3, "  [ok] scans again", ui::DIM);
-		ui::line(4, "  [del] goes back", ui::DIM);
+		ui::hint("[ok] scans again", "[esc] back");
 		return;
 	}
 
-	snprintf(text, sizeof(text), "Networks (%d)", listed);
-	ui::title(text);
+	snprintf(text, sizeof(text), "%d found", listed);
+	ui::header("Networks", text);
 
 	if (pick < pickTop) {
 		pickTop = pick;
@@ -253,7 +253,7 @@ void drawPicking()
 		}
 		ui::lineAt(ui::TITLE_H + row * ui::LINE_H, text, ui::DIM, textdatum_t::top_right);
 	}
-	ui::lineAt(ui::TITLE_H + ROWS * ui::LINE_H, "[ok] picks   [del] goes back", ui::DIM);
+	ui::hint("[ok] joins", "[esc] back");
 }
 
 void drawTyping()
@@ -262,10 +262,9 @@ void drawTyping()
 	ui::clearBody();
 
 	if (typingSsid) {
-		ui::title("Network name");
+		ui::header("Network name");
 	} else {
-		snprintf(text, sizeof(text), "Passphrase for %s", targetSsid.c_str());
-		ui::title(text);
+		ui::header("Passphrase", targetSsid.c_str());
 	}
 
 	// A passphrase is dots until it is asked for. The unit is held in front of
@@ -283,24 +282,25 @@ void drawTyping()
 	snprintf(text, sizeof(text), "%s_", shown);
 	ui::line(1, text);
 
-	ui::line(3, "[ok] tries this network", ui::DIM);
-	ui::line(4, "[del] erases   [esc] cancels", ui::DIM);
+	ui::line(3, "[del] erases a character", ui::DIM);
 	if (!typingSsid) {
 		ui::line(
-		    5, reveal ? "[tab] hides it  [fn][esc] backtick" : "[tab] shows it  [fn][esc] backtick",
+		    4, reveal ? "[tab] hides it  [fn][esc] backtick" : "[tab] shows it  [fn][esc] backtick",
 		    ui::DIM);
 	}
+	ui::hint("[ok] joins", "[esc] cancels");
 }
 
 void drawJoining()
 {
 	char text[48];
 	ui::clearBody();
-	ui::title("Joining");
+	ui::header("Joining", stateText(), stateColor());
 	snprintf(text, sizeof(text), "%s", net::ssid());
 	ui::line(0, text);
 	ui::line(1, stateText(), stateColor());
 
+	ui::hint(nullptr, "[esc] back");
 	if (net::state() == net::Wifi::Joining) {
 		ui::spinner(SPIN_X, SPIN_JOINING_Y);
 		return;
@@ -313,7 +313,6 @@ void drawJoining()
 		    ui::DIM);
 	} else {
 		ui::line(2, "check the passphrase", ui::DIM);
-		ui::line(4, "[del] goes back", ui::DIM);
 	}
 }
 
@@ -513,6 +512,22 @@ bool key(const view::Key &k)
 	}
 }
 
+// Escape steps back to the status screen from a list, a passphrase or a join, and only from the
+// status screen out of Setup, so a half typed passphrase is one press from where it started.
+bool back()
+{
+	if (screen == Screen::Status) {
+		return false;
+	}
+	if (net::candidatePending()) {
+		net::cancelCandidate();
+	}
+	net::scanClear();
+	scanning = false;
+	toStatus();
+	return true;
+}
+
 const view::View kSetup = {
     .name = "Setup",
     .source = "SETUP",
@@ -523,6 +538,7 @@ const view::View kSetup = {
     .draw = draw,
     .tick = tick,
     .key = key,
+    .back = back,
 };
 
 }  // namespace

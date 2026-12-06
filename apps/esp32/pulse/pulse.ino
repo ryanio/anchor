@@ -45,19 +45,15 @@
 #include "pulse_explore.h"
 #include "pulse_companion.h"
 #include "pulse_charm.h"
-#include "pulse_example.h"
 #include "pulse_fidget.h"
 #include "pulse_party.h"
 #include "pulse_floor.h"
+#include "pulse_me.h"
+#include "pulse_places.h"
 #include "pulse_offline.h"
 #include "pulse_imu.h"
 #include "pulse_audio.h"
 
-/* The companion is the home screen. Set this to 0 to boot to the ambient readout instead. With the
- * companion home that readout is not shown; Explore's Portfolio page carries the same figures. */
-#ifndef PULSE_COMPANION_HOME
-#define PULSE_COMPANION_HOME 1
-#endif
 #include "pulse_perf.h"
 #include "pulse_power.h"
 #include "pulse_settings.h"
@@ -558,10 +554,21 @@ static void refresh_feed(void) {
   portfolio.everSucceeded = snap.portfolioEverSucceeded;
 
   screen = pulse_feed_view::compose(trending, portfolio, millis() / ROTATE_MS);
-  pulse_explore::update(trending, portfolio, millis());
+  pulse_explore::update(trending, millis());
   pulse_fidget::setItems(trending.tokens, trending.count, trending.snapshot);
   pulse_floor::setLive(view_tokens, live_count);
-  pulse_example::setCount((unsigned)live_count);
+  {
+    /* What Market's Trending tile says under its name. */
+    static char note[40];
+    if (live_count > 0) {
+      snprintf(note, sizeof(note), "Live from OpenSea");
+    } else if (trending.snapshot) {
+      snprintf(note, sizeof(note), "Snapshot %s, not live", pulse_offline::snapshotDay());
+    } else {
+      snprintf(note, sizeof(note), "What is trending");
+    }
+    pulse_places::setTrendingNote(note);
+  }
 
   /* The companion reacts to the same readings, already formatted. See `pulse_companion_model.h`. */
   static char companion_age[16];
@@ -571,13 +578,14 @@ static void refresh_feed(void) {
   companion.fetching = trending.status == pulse_feed_view::Status::Fetching ||
                        portfolio.status == pulse_feed_view::Status::Fetching;
   companion.stale = trending.status == pulse_feed_view::Status::Failed && trending.everSucceeded;
-  companion.havePortfolio = portfolio.everSucceeded;
+  /* Wallets are not on this unit's menus, so the companion does not talk about them. */
+  companion.havePortfolio = false;
   companion.total = portfolio.total;
   companion.change = portfolio.change;
   companion.changePositive = portfolio.changePositive;
   companion.covered = portfolio.covered;
   companion.configured = portfolio.configured;
-  /* Live rows only: the companion speaks for today, and the snapshot is Explore's to show. */
+  /* Live rows only: the companion speaks for today, and the snapshot is Market's to show. */
   companion.haveTrending = live_count > 0;
   companion.games = true;
   companion.snapshotDay = pulse_offline::snapshotDay();
@@ -900,34 +908,35 @@ void setup() {
   /*
    * Wi-Fi setup, which owns its own screen and takes over when it needs to.
    *
-   * After `pulse_ui::build`, because `attachOpenGesture` needs a surface to attach to and the
-   * gesture is a hold on the ambient screen — a deliberate press rather than the five corner taps
-   * the old Arduino_GFX module used, which was a gesture nobody would guess and this one is at least
-   * discoverable by fidgeting.
+   * After `pulse_ui::build`, because `attachOpenGesture` needs a surface to attach to. The hold on
+   * the ambient readout stays for the calibration screen; on home, Wi-Fi is Settings, Wi-Fi.
    *
    * `begin()` opens the picker by itself on a unit with nothing saved, which is the case that
    * matters: the first thing a stranger does with one of these is turn it on, and the first thing it
    * should do is ask for a network rather than sit there saying it has none.
    */
   pulse_wifi::begin();
-  pulse_explore::begin(pulse_wifi::open);
-  pulse_ui::onExplore(pulse_explore::open);
+  pulse_me::begin();
+  pulse_explore::begin();
   pulse_fidget::begin();
-  pulse_example::begin();
   pulse_party::begin();
   pulse_floor::begin();
-  pulse_companion::begin(pulse_explore::open, pulse_wifi::open, pulse_fidget::open, pulse_party::open,
-                         pulse_floor::open);
   pulse_settings::begin(pulse_wifi::open);
+  pulse_places::Actions places;
+  places.party = pulse_party::open;
+  places.floor = pulse_floor::open;
+  places.trending = pulse_explore::open;
+  places.spin = pulse_fidget::open;
+  places.me = pulse_me::open;
+  places.settings = pulse_settings::openSettings;
+  pulse_places::begin(places);
+  /* Home: the companion with the four places under it. */
+  pulse_companion::begin(pulse_places::open);
   /* A face is offered once, after the first network joins, and never again once one is chosen. */
   pulse_wifi::afterJoin([] {
     if (!pulse_settings::faceChosen()) pulse_settings::openFacePicker(true);
   });
-#if PULSE_COMPANION_HOME
-  /* The same hold-for-Wi-Fi the ambient screen has, on the glass behind the character. */
-  pulse_wifi::attachOpenGesture(pulse_companion::surface());
   pulse_companion::open();
-#endif
   pulse_wifi::attachOpenGesture(pulse_ui::surface());
   /* `LV_EVENT_PRESSED` rather than `LV_EVENT_CLICKED`: a press is reported the moment LVGL decides
    * a finger is down, which is what a calibration readout wants. A click waits for the release and

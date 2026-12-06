@@ -17,6 +17,12 @@ constexpr uint8_t CODEC_ADDR = 0x18;
 /* The driver's `voice_volume_set` maps 0..100 to register 0x32 as `v * 256 / 100 - 1`. */
 constexpr int VOLUME = 60;
 constexpr uint8_t VOLUME_REG = (uint8_t)(VOLUME * 256 / 100 - 1);
+uint8_t volumePercent = VOLUME;
+
+uint8_t volumeReg(uint8_t percent)
+{
+	return percent == 0 ? 0 : (uint8_t)(percent * 256 / 100 - 1);
+}
 
 bool ok = false;
 char banner[72] = "audio: not started";
@@ -74,7 +80,7 @@ bool configureCodec()
 	good = good && writeReg(0x0D, 0x01) && writeReg(0x0E, 0x02) && writeReg(0x12, 0x00) &&
 	       writeReg(0x13, 0x10) && writeReg(0x1C, 0x6A) && writeReg(0x37, 0x08);
 	/* es8311_voice_volume_set. */
-	good = good && writeReg(0x32, VOLUME_REG);
+	good = good && writeReg(0x32, volumePercent == VOLUME ? VOLUME_REG : volumeReg(volumePercent));
 	return good;
 }
 
@@ -251,11 +257,24 @@ void play(Chirp chirp)
 	/* Printed even when nothing can play it, so a run on a unit or in the simulator says what it
 	 * would have heard. Ticks are too frequent to be worth a line each. */
 	if (chirp != Chirp::Tick) Serial.printf("anchor-pulse-lvgl: chirp %s\n", nameOf(chirp));
-	if (!ok) return;
+	if (!ok || volumePercent == 0) return;
 #ifndef ANCHOR_SIMULATOR
 	const uint8_t id = (uint8_t)chirp;
 	xQueueSend(queue, &id, 0);
 #endif
+}
+
+void setVolume(uint8_t percent)
+{
+	if (percent > 100) percent = 100;
+	volumePercent = percent;
+	/* The codec shares `Wire` with touch and the IMU, all on this loop, so this cannot collide. */
+	if (ok && percent > 0) writeReg(0x32, volumeReg(percent));
+}
+
+uint8_t volume()
+{
+	return volumePercent;
 }
 
 const char *describe()
