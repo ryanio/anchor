@@ -247,7 +247,7 @@ State state()
 		return {Status::Disabled, "no OpenSea key in this build"};
 	}
 	if (forcedIs("nocreds")) {
-		return {Status::NoCredentials, "no wi-fi yet: open Setup to join one"};
+		return {Status::NoCredentials, "no wi-fi yet: join one in Settings"};
 	}
 	if (since() < JOIN_MS) {
 		return {Status::Joining, "joining the saved network"};
@@ -262,7 +262,7 @@ State state()
 		return {Status::Joining, "joining the saved network"};
 	}
 	if (forcedIs("unreachable")) {
-		return {Status::Joining, "Wi-Fi not found: Setup"};
+		return {Status::Joining, "Wi-Fi not found: Settings"};
 	}
 	return {Status::Online, "live from OpenSea"};
 }

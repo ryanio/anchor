@@ -1,6 +1,7 @@
 #include "view.h"
 
 #include <math.h>
+#include <string.h>
 
 #include <new>
 #include <vector>
@@ -29,8 +30,20 @@ constexpr int SPACING = 70;     // between the middles of two cards
 constexpr int SOURCE_Y = 92;    // under the strip: which source it reads
 constexpr int FOOT_Y = 114;     // and the row of hints and dots
 constexpr uint32_t STATUS_MS = 2000;
-constexpr const char *MENU_SOURCE = "flint " FW_VERSION;
 constexpr const char *SELECTED_KEY = "sys.view";
+
+// What the menu and the status bar call the system. An app pack renames it from appBegin.
+const char *homeName = "flint " FW_VERSION;
+
+// A build with this many views or fewer gets tiles instead of the carousel: every one of them on
+// screen at once, two by two, which is the layout a touch panel beside it uses for the same places.
+constexpr int GRID_MAX = 4;
+constexpr int GRID_COLS = 2;
+constexpr int TILE_MARGIN = 3;
+constexpr int TILE_GAP = 4;
+constexpr int TILE_W = (ui::W - TILE_MARGIN * 2 - TILE_GAP) / GRID_COLS;  // 115
+constexpr int TILE_H = 41;
+constexpr int TILE_TOP = ui::TITLE_H + 3;
 
 // How much of the remaining distance the strip closes each frame. A constant
 // fraction is an ease out for free: fast off the mark, slow into the detent.
@@ -42,6 +55,13 @@ constexpr int SKIM = 3;  // up and down take three cards at a time
 // Registration runs before setup, so the list lives inside the function and is
 // built on first use rather than at static init time.
 std::vector<const View *> &registry()
+{
+	static std::vector<const View *> views;
+	return views;
+}
+
+// Every view that registered, including the ones the profile keeps out of the menu, for find().
+std::vector<const View *> &catalog()
 {
 	static std::vector<const View *> views;
 	return views;
@@ -72,7 +92,7 @@ uint32_t noteUntil = 0;
 const char *sourceName()
 {
 	const View *v = active();
-	return v == nullptr ? MENU_SOURCE : v->source;
+	return v == nullptr ? homeName : v->source;
 }
 
 void drawStatus()
@@ -346,11 +366,81 @@ void menuFrame(bool force)
 	}
 }
 
+bool gridMenu()
+{
+	return count() > 0 && count() <= GRID_MAX;
+}
+
+// One tile of the grid. The selected one is the accent with dark ink, the one thing on the screen
+// that enter will open; the rest sit on the panel colour with the accent only in their icon.
+void drawTile(int i)
+{
+	const View *v = at(i);
+	if (v == nullptr) {
+		return;
+	}
+	M5GFX &g = ui::gfx();
+	const int x = TILE_MARGIN + (i % GRID_COLS) * (TILE_W + TILE_GAP);
+	const int y = TILE_TOP + (i / GRID_COLS) * (TILE_H + TILE_GAP);
+	const bool on = i == selected;
+	const uint16_t fill = on ? ui::CORAL : ui::PANEL;
+	const uint16_t ink = on ? ui::BG : ui::FG;
+	g.startWrite();
+	g.fillRect(x - 1, y - 1, TILE_W + 2, TILE_H + 2, ui::BG);
+	g.fillRoundRect(x, y, TILE_W, TILE_H, 5, fill);
+	if (!on) {
+		g.drawRoundRect(x, y, TILE_W, TILE_H, 5, ui::RULE);
+	}
+	const icons::Icon *art = v->art;
+	if (art == nullptr && v->icon < icons::COUNT) {
+		art = &icons::ALL[v->icon];
+	}
+	int textX = x + 8;
+	if (art != nullptr && art->data != nullptr) {
+		g.drawBitmap(x + 6, y + (TILE_H - art->height) / 2, art->data, art->width, art->height,
+		             on ? ui::BG : ui::CORAL);
+		textX = x + 6 + art->width + 7;
+	}
+	g.setFont(&fonts::Font2);
+	ui::clip(v->name, textX, y + TILE_H / 2, x + TILE_W - 14 - textX, ink, fill,
+	         textdatum_t::middle_left);
+	// The key that opens it, in the corner, the way a keycap sits on a key.
+	if (i < 9) {
+		char badge[2] = {(char)('1' + i), 0};
+		g.setFont(&fonts::Font0);
+		ui::clip(badge, x + TILE_W - 5, y + 4, 8, on ? ui::BG : ui::DIM, fill,
+		         textdatum_t::top_right);
+	}
+	g.endWrite();
+}
+
+// The line under the tiles: what the selected place is for, and the one thing to press.
+void drawGridHint()
+{
+	const View *v = at(selected);
+	ui::hint(v != nullptr && v->hint != nullptr ? v->hint : "", "[ok] opens");
+}
+
+void drawGrid()
+{
+	ui::clearBody();
+	ui::header(homeName);
+	for (int i = 0; i < count(); i++) {
+		drawTile(i);
+	}
+	drawGridHint();
+}
+
 void drawMenu()
 {
 	ui::clearBody();
 	if (count() == 0) {
 		ui::message("no views", "nothing registered");
+		return;
+	}
+	if (gridMenu()) {
+		closeStrip();
+		drawGrid();
 		return;
 	}
 	openStrip();
@@ -475,10 +565,65 @@ bool readKey(Key &out)
 	return true;
 }
 
+// Escape: the open view backs out of its own sub-screen if it has one open, otherwise the menu.
+void escape()
+{
+	const View *v = active();
+	if (v != nullptr && v->back != nullptr && v->back()) {
+		return;
+	}
+	back();
+}
+
+// Arrows walk the grid and wrap, digits open, enter opens. Only the two tiles that changed and the
+// hint under them are repainted, so moving does not flash the whole screen.
+void gridKey(const Key &k)
+{
+	const int total = count();
+	int next = selected;
+	if (k.left) {
+		next = (selected + total - 1) % total;
+	} else if (k.right) {
+		next = (selected + 1) % total;
+	} else if (k.up || k.down) {
+		next = selected + (k.up ? -GRID_COLS : GRID_COLS);
+		if (next < 0 || next >= total) {
+			next = (selected % GRID_COLS + (k.up ? GRID_COLS * ((total - 1) / GRID_COLS) : 0));
+			if (next >= total) {
+				next = selected;
+			}
+		}
+	} else if (k.enter || k.space) {
+		open(selected);
+		return;
+	} else if (k.ch >= '1' && k.ch <= '9') {
+		const int i = k.ch - '1';
+		if (i < total) {
+			open(i);
+		}
+		return;
+	} else {
+		return;
+	}
+	if (next == selected) {
+		return;
+	}
+	const int was = selected;
+	selected = next;
+	position = (float)next;
+	drawTile(was);
+	drawTile(next);
+	drawGridHint();
+}
+
 void menuKey(const Key &k)
 {
 	const int total = count();
 	if (total == 0) {
+		return;
+	}
+	if (gridMenu()) {
+		gridKey(k);
 		return;
 	}
 
@@ -521,6 +666,7 @@ void add(const View *v)
 	if (v == nullptr || v->name == nullptr) {
 		return;
 	}
+	catalog().push_back(v);
 	// A build can ship a subset of the apps. The view still compiles and still
 	// works; this profile just does not carry it, so nothing downstream has to
 	// know that a name is missing.
@@ -546,6 +692,32 @@ const View *at(int index)
 		return nullptr;
 	}
 	return registry()[index];
+}
+
+const View *find(const char *name)
+{
+	if (name == nullptr) {
+		return nullptr;
+	}
+	for (const View *v : catalog()) {
+		if (strcmp(v->name, name) == 0) {
+			return v;
+		}
+	}
+	return nullptr;
+}
+
+void setHome(const char *name)
+{
+	if (name != nullptr && name[0] != '\0') {
+		homeName = name;
+		statusDrawn = 0;
+	}
+}
+
+const char *home()
+{
+	return homeName;
 }
 
 void begin()
@@ -577,7 +749,7 @@ void loop()
 		// hold anyone. Fn and backtick together type the character instead,
 		// which a passphrase is allowed to contain.
 		if (k.ch == '`' && !k.fn) {
-			back();
+			escape();
 		} else if (inMenu()) {
 			menuKey(k);
 		} else {
@@ -591,7 +763,7 @@ void loop()
 	// On the stock firmware the G0 button on the top edge is home, so it is
 	// home here too. It is also the way out if a key ever sticks.
 	if (M5Cardputer.BtnA.wasPressed()) {
-		back();
+		escape();
 	}
 
 	const View *v = active();
@@ -609,7 +781,7 @@ void loop()
 	} else {
 		// The menu is the one screen that draws between repaints, because the
 		// strip is somewhere between two cards and has to keep going.
-		if (v == nullptr) {
+		if (v == nullptr && !gridMenu()) {
 			menuFrame(false);
 		}
 		if (wantsBar && millis() - statusDrawn > STATUS_MS) {

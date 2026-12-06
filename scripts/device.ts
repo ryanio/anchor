@@ -987,41 +987,59 @@ function simCardputer(root: string, paths: DevicePaths, manifest: Toolchain, run
     { env },
   );
   const binary = join(env.PLATFORMIO_BUILD_DIR as string, manifest.cardputer.simEnvironment, "program");
-  runner.run(binary, ["--shot", join(output, "anchor"), "--quit-after", "1000"], {
-    cwd: output,
-    env,
-    timeoutMs: 30_000,
-  });
-  assertShot(output);
-  // Party against computer players (`apps/party/party_bots.h`), in real time: a frame is taken
-  // before each key, 420 ms apart, so "z" (which Party ignores) and "a" outside a question are
-  // there to wait. "3" opens Party from the menu.
-  const party = [
+  // Anchor OS: the launcher shows the four places of apps/shell/places.h and `1` to `4` open them;
+  // inside a place the rows are numbered and their digit opens them. Each scene is a key script
+  // played in real time: a frame is taken before each key, 420 ms apart, so "z" (which no screen
+  // here uses) is there to wait. The simulator keeps its settings and scores in a file in `output`,
+  // the way a unit keeps NVS across a boot, so the scenes run in this order and "me-stats" last
+  // shows what the party and Floor Guess scenes before it recorded.
+  const scenes: { name: string; keys: string; party?: string }[] = [
+    { name: "launcher", keys: "z" },
+    // Arrows walk the grid: right, then down.
+    { name: "launcher-move", keys: "/.z" },
+    { name: "play", keys: "1z" },
+    { name: "market", keys: "2zzz" },
+    // Open the first token, then step to Holders, then escape back out to the list.
+    { name: "market-token", keys: "2zz\\nz\\tz`z" },
+    { name: "me", keys: "3z" },
+    { name: "settings", keys: "4z" },
+    { name: "about", keys: "44z" },
+    { name: "wifi", keys: "41z`z" },
+    // Floor Guess from Play: guess, deal again after a miss, guess twice more, then escape to Play.
+    { name: "floor-guess", keys: "12z;zz\\nz;zz\\nz.zz`z" },
+    // Reflex takes any key, so the waits are presses: start, too soon, and try again.
+    { name: "reflex", keys: "13z\\nzz" },
+    // Party against computer players (`apps/party/party_bots.h`). "1" opens Play, "1" Party.
     // Host, three bots join, start, the countdown, a question, and A picked.
-    { name: "party-host", scene: "host", keys: `3zh${"z".repeat(6)}\n${"z".repeat(9)}azz` },
+    { name: "party-host", party: "host", keys: `11h${"z".repeat(6)}\\n${"z".repeat(9)}azz` },
     // Join the bot's room and play a two-round game on short clocks to the final scores.
-    { name: "party-final", scene: "quick", keys: `3z1${"a".repeat(58)}` },
+    { name: "party-final", party: "quick", keys: `11z1${"a".repeat(58)}` },
     // Join, and the bot host is switched off in round two.
-    { name: "party-hostleft", scene: "hostleft", keys: `3z1${"a".repeat(58)}` },
+    { name: "party-hostleft", party: "hostleft", keys: `11z1${"a".repeat(58)}` },
+    // Practice: the lobby against computer players, then escape back to Party's menu.
+    { name: "party-practice", keys: "11pzzzz`z" },
+    // Me after all of the above: the party games and Floor Guess answers they recorded.
+    { name: "me-stats", keys: "3z" },
   ];
-  for (const run of party) {
+  for (const scene of scenes) {
     runner.run(
       binary,
       [
         "--keys",
-        run.keys,
+        scene.keys,
         "--shot",
-        join(output, run.name),
+        join(output, scene.name),
         "--quit-after",
-        String(run.keys.length * 420 + 1500),
+        String(scene.keys.length * 420 + 1500),
       ],
       {
         cwd: output,
-        env: { ...env, ANCHOR_PARTY_SIM: run.scene },
+        env: scene.party ? { ...env, ANCHOR_PARTY_SIM: scene.party } : env,
         timeoutMs: 60_000,
       },
     );
   }
+  assertShot(output);
   hostChecks(
     root,
     join(paths.platformioLibdeps, manifest.cardputer.simEnvironment, "ArduinoJson", "src"),

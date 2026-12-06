@@ -13,11 +13,12 @@ date is on screen the whole game, because these are that day's numbers, not toda
 
 ## Start a room
 
-On the ESP32, tap Party on the home screen (bottom row, next to Spin). On the Cardputer, open Party
-from the menu (it is the third card, so `3` jumps to it).
+On the ESP32, tap Party on the home screen (bottom row, next to Spin). On the Cardputer, open Play
+from the launcher (`1`), then Party, its first row (`1` again).
 
 1. Pick a name. Each unit starts with one of sixteen (Whale, Kraken, Pengu and so on) and keeps your
-   choice. Tap the name row on the ESP32, or press left and right on the Cardputer.
+   choice. Tap the name row on the ESP32. On the Cardputer your name lives in Me (`3` from the
+   launcher), where left and right change it; Party shows it.
 2. One person hosts. Tap Host a room, or press `H`. Any unit can host; the ESP32's big screen makes a
    good scoreboard, but a Cardputer works the same.
 3. Everyone else joins. Rooms in range are listed under "Rooms nearby" with the host's name and how
@@ -30,8 +31,9 @@ from the menu (it is the third card, so `3` jumps to it).
 6. After round seven the winner is shown with confetti and a chirp. The host can start another game
    from the same screen; everyone still connected stays seated and scores reset.
 
-Leave with the Leave button on the ESP32, or Escape on the Cardputer. A host leaving ends the room
-for everyone.
+Leave with the Leave button on the ESP32, or Escape on the Cardputer, which leaves the room for
+Party's menu (a second Escape goes back to Play). A host leaving ends the room for everyone. Every
+finished game, practice included, adds to your scores in Me on the Cardputer.
 
 ## Practice
 
@@ -42,7 +44,7 @@ tests play, running in memory on the unit. Your unit hosts, three bots join with
 and you start the game as a host would. The rules, deck and scoring are the real ones.
 
 - On the Cardputer, press `P` in the Party menu. The lobby says "Practice" and "vs computer";
-  `del` quits back to the menu, and the real radio comes back.
+  Escape or `del` quits back to Party's menu, and the real radio comes back.
 - On the ESP32, tap Practice on the Party screen.
 
 On the Cardputer, practice takes about 15 KB of heap while it runs (the room and three bots, sized
@@ -125,9 +127,9 @@ node scripts/device.ts sim all
 # ESP32, one scene at a time: host, join, hostleft or quick
 apps/esp32/sim/lvgl.sh --party host --shot /tmp/party --taps "184,200 184,388 100,220"
 # Cardputer
-ANCHOR_PARTY_SIM=join .cache/device/build/platformio/sim-anchor/program --keys "3z1aaaa" --shot /tmp/party
-# Cardputer practice: P in the menu, then start once the bots are in
-.cache/device/build/platformio/sim-anchor/program --keys "3zpzzzzz\nzzzzzzzzzzzzza" --shot /tmp/practice
+ANCHOR_PARTY_SIM=join .cache/device/build/platformio/sim-anchor/program --keys "11z1aaaa" --shot /tmp/party
+# Cardputer practice: Play, Party, P, then start once the bots are in
+.cache/device/build/platformio/sim-anchor/program --keys "11pzzzzz\nzzzzzzzzzzzzza" --shot /tmp/practice
 ```
 
 The simulators say nothing about the radio itself. Range, channel sharing with Wi-Fi, loss in a

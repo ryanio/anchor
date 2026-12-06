@@ -20,38 +20,64 @@ and [AGENTS.md](../AGENTS.md) records why the devices became independent.
 
 ## What runs on it
 
-`FLINT_PROFILE_VIEWS` in `apps/cardputer/platformio.ini` is the menu, in this order: Anchor, Floor
-Guess, Party, Maze, Calm, Reflex, Setup. A view whose name is missing from that list is compiled and
-never shown.
+The unit runs Anchor OS, the same system as the ESP32 panel ([os.md](os.md)). It boots to a
+launcher of the four places from `apps/shell/places.h`, two by two, under a header that says Anchor.
+`FLINT_PROFILE_VIEWS` in `apps/cardputer/platformio.ini` names exactly those four, so flint's launcher
+draws them as tiles rather than its carousel. The status bar says Anchor on every screen; the board
+and build appear only on Settings, About.
 
-Anchor is the first card. A two second intro shows once per boot, and any key ends it. Then the unit
-shows the trending tokens it fetched, six rows at a time, with the position ("3 of 8") in a footer
-strip. The arrows move the cursor, `ok` opens a token, and `tab` or left and right step through
-three facets: Overview, Holders and Activity. `del` backs out. A facet never draws holders or
-activity that belong to a different token, and a token is identified by chain plus full address. An
-identity that cannot be used whole is rejected, not shortened into a different one.
+| Key | Place | What is there |
+|---|---|---|
+| `1` | Play | Party, Floor Guess, Reflex, Maze |
+| `2` | Market | Trending tokens and token detail |
+| `3` | Me | Your name and your scores |
+| `4` | Settings | Wi-Fi, sound, brightness, about |
+
+The keys do the same thing on every screen. Arrows move, Enter opens, and Escape (the backtick key,
+or the G0 button on the top edge) backs out one level: out of a token, a game, a Wi-Fi sub-screen or
+About first, then out of the place to the launcher. Inside Play and Settings the rows are numbered
+and the number opens the row. Every screen has a header with its title, the content, and one line of
+hints at the bottom ("[ok] opens", "[esc] back"). Games, Wi-Fi and the rest are ordinary flint views
+that a place finds by name (`view::find`) and hosts, so Escape from them returns to the list they
+were opened from.
+
+Market shows the trending tokens the unit fetched, six rows at a time, with "[ok] opens" and the
+position ("3 of 8") in a strip at the bottom. The arrows move the cursor, `ok` opens a token, and
+`tab` or left and right step through three facets: Overview, Holders and Activity. Escape or `del`
+backs out. A facet never draws holders or activity that belong to a different token, and a token is
+identified by chain plus full address. An identity that cannot be used whole is rejected, not
+shortened into a different one.
 
 With no key, no Wi-Fi, or no live list yet (still joining, or the fetch failed before any list
-landed, as behind a hotel captive portal), Anchor browses the dated snapshot instead: all 20 tokens
+landed, as behind a hotel captive portal), Market browses the dated snapshot instead: all 20 tokens
 from `opensea/core/snapshot.h` (OpenSea trending on 2026-12-05, generated from
-`opensea/fixtures/trending-2026-12-05.json`). The strip reads "snapshot Dec 5" in the warning colour
-with the reason beside it ("no key in this build", "no wi-fi: open Setup", "live fetch failed"). A
-snapshot row opens on Overview with "recorded Dec 5, not live"; Holders and Activity say the
-snapshot has prices only, and nothing is requested. The first live list replaces the snapshot. A
-token opened from the snapshot stays a snapshot reading until it is closed.
+`opensea/fixtures/trending-2026-12-05.json`). The header reads "snapshot Dec 5" in the warning colour
+with a short reason beside it ("no key in build", "no wi-fi yet", "fetch failed"). A snapshot row
+opens on Overview with "recorded Dec 5, not live"; Holders and Activity say the snapshot has prices
+only, and nothing is requested. The first live list replaces the snapshot. A token opened from the
+snapshot stays a snapshot reading until it is closed.
 
-Floor Guess is higher or lower on Anchor's own trending rows. With no key, no Wi-Fi or no list yet it
+Floor Guess is higher or lower on Market's own trending rows. With no key, no Wi-Fi or no list yet it
 deals from all 20 snapshot rows, shuffled, and says "snapshot Dec 5, not live" on screen. A game
 keeps its deck; the next game takes the live list once there is one. Party is the same question for
 a table of units over ESP-NOW, and `P` in its menu starts a practice game against computer players
 that needs no radio and no network ([party.md](party.md#practice)). Reflex is the template game the
-README's first-app guide copies.
+README's first-app guide copies. Maze is one of flint's own examples, a marble steered by tilting
+the unit. Calm, flint's breathing view, was on the unit until Anchor OS and came out as something
+nobody came back to. Beat, flint's drum machine, was tried and dropped because the ADV's speaker
+cannot carry it.
 
-Maze and Calm are two of flint's own examples, included so a unit handed to a stranger has something
-to play with that needs no network and no portfolio. Both cost the build nothing when nobody opens
-them. Beat, flint's drum machine, was tried and dropped because the ADV's speaker cannot carry it.
+Me shows your name, the one Party plays under (left and right change it), and your scores across
+the offsite: party points, games and wins, the best Floor Guess streak, and how many Floor Guess
+cards you got right. They are `shell::PlayerStats` from `apps/shell/player_stats.h`, stored in NVS
+under `me/stats` as the encoded bytes in hex, so they survive a restart. Every finished party game
+counts, practice included, and every Floor Guess answer. Floor Guess's old best streak
+(`floor.best`) is carried into the stats once and removed.
 
-Setup is flint's Wi-Fi view: scan, pick a network, type the passphrase, save it to NVS.
+Settings holds Wi-Fi (flint's Setup view: scan, pick a network, type the passphrase, save it to NVS),
+sound (on or off for every chirp on the unit), brightness (low, medium, high) and About (board,
+build, free memory, Wi-Fi, battery and uptime). The same three chirps play everywhere: a tap
+confirm, a right answer and a wrong one, and a win plays the win tune.
 
 ## Where firmware lives
 
@@ -97,7 +123,7 @@ shape. Use a key scoped for the unit, not the one `anchor-service` runs with, so
 revoked without touching the desktop. Without the file the reader compiles to a `Disabled` state that
 says so on screen and makes no request. flint's rules say no secret goes on a device at all.
 `FLINT_PROFILE_NETWORK=1` in `platformio.ini` overrides that on purpose for this build, and the
-comment there says why. Wi-Fi is typed on the unit in Setup, so a unit handed out does not need a
+comment there says why. Wi-Fi is typed on the unit in Settings, so a unit handed out does not need a
 network baked in.
 
 Nothing on the Cardputer can ask for a signature, a purchase or a transfer. The keys move a cursor,
@@ -142,7 +168,7 @@ Two findings from 2026-09-26, in a new apartment:
 - Setup printed the saved network's name as if the unit were on it. It now reads `saved  <name>`
   until the unit has joined.
 
-Once a join to the saved network fails, the strip reads "Wi-Fi not found: Setup" until the unit is
+Once a join to the saved network fails, the reader says "Wi-Fi not found: Settings" until the unit is
 online or a different network is chosen. flint reports `Failed` only between retries and `Joining`
 during each one, so the sentence is sticky and remembers which network failed. Clearing it on every
 network revision did not work, because each retry advances the revision.
@@ -193,9 +219,9 @@ Things learned about this hardware that a datasheet does not say. Vendor specifi
 
 ESP32-S3FN8 on a Stamp-S3A, 8 MB flash (`default_8MB.csv` partitions), no PSRAM. On the first unit
 (2026-08-18) TLS fit with 186 KB of heap to spare. The Arduino loop task runs a TLS handshake, and its
-default 8 KB stack is not enough, so flint sets `ARDUINO_LOOP_STACK_SIZE=16384`. The menu carousel
-holds a 42 KB sprite while it slides and frees it a second after it stops, because network apps need
-that memory for TLS.
+default 8 KB stack is not enough, so flint sets `ARDUINO_LOOP_STACK_SIZE=16384`. flint's menu carousel
+holds a 42 KB sprite while it slides and frees it when a view opens, because network apps need
+that memory for TLS. Anchor's four-tile launcher draws straight to the panel and holds no sprite.
 
 ### Not a v1.1
 
