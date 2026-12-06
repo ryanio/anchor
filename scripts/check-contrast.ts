@@ -123,6 +123,8 @@ const DEVICE_PAIRS: Pair[] = [
   { fg: "pulse-ink-dim", bg: "pulse-surface", min: 4.5, note: "ESP32 labels on a reading card" },
   { fg: "pulse-ink-faint", bg: "pulse-ground", min: 3.0, note: "ESP32 metadata, large sizes only" },
   { fg: "pulse-accent", bg: "pulse-surface", min: 4.5, note: "ESP32 in progress" },
+  { fg: "pulse-ink", bg: "pulse-raised", min: 4.5, note: "ESP32 button label" },
+  { fg: "pulse-ground", bg: "pulse-accent", min: 4.5, note: "ESP32 label on the primary button" },
   { fg: "pulse-good", bg: "pulse-surface", min: 4.5, note: "ESP32, up" },
   { fg: "pulse-bad", bg: "pulse-surface", min: 4.5, note: "ESP32, down" },
   { fg: "pulse-warn", bg: "pulse-surface", min: 4.5, note: "ESP32, notice" },

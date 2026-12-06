@@ -166,6 +166,11 @@ const PROGRAMS: readonly HostProgram[] = [
     includes: [join(CARDPUTER, "src")],
   },
   {
+    name: "Shell places keep one order and key, and player stats survive an encode round trip",
+    sources: [join(ROOT, "apps", "shell", "host", "shell_test.cpp")],
+    includes: [],
+  },
+  {
     name: "Floor Guess judges the readings on its cards and only deals comparable pairs",
     sources: [join(ROOT, "apps", "games", "host", "floor_rules.cpp")],
     includes: [],

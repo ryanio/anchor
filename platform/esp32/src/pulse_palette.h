@@ -8,17 +8,17 @@
 
 namespace pulse_design {
 namespace colour {
-constexpr uint32_t ground = 0x0A0B10; /* behind everything: near black, which an AMOLED does not light */
-constexpr uint32_t surface = 0x14161F; /* the card a reading sits on */
-constexpr uint32_t raised = 0x1D2030; /* a key, a button, a list row: a thing you can press */
-constexpr uint32_t edge = 0x262A3A; /* borders and rules */
-constexpr uint32_t ink = 0xC0CAF5; /* what you are meant to read */
-constexpr uint32_t ink_dim = 0x7A83AE; /* what labels the thing you are meant to read */
-constexpr uint32_t ink_faint = 0x5F6788; /* metadata, at large sizes only */
-constexpr uint32_t accent = 0x7AA2F7; /* in progress, or the thing to press */
-constexpr uint32_t good = 0x9ECE6A; /* it went up, or it worked */
-constexpr uint32_t bad = 0xF7768E; /* it went down, or it failed */
-constexpr uint32_t warn = 0xE0AF68; /* notice this, without saying it went wrong */
+constexpr uint32_t ground = 0x06131A; /* behind everything */
+constexpr uint32_t surface = 0x0A212A; /* the card a reading sits on */
+constexpr uint32_t raised = 0x10303B; /* a key, a button, a list row: a thing you can press */
+constexpr uint32_t edge = 0x1B4855; /* borders and rules */
+constexpr uint32_t ink = 0xF7FAFB; /* what you are meant to read */
+constexpr uint32_t ink_dim = 0x8FABB4; /* what labels the thing you are meant to read */
+constexpr uint32_t ink_faint = 0x64848E; /* metadata, at large sizes only */
+constexpr uint32_t accent = 0x5FD4E4; /* in progress, or the thing to press */
+constexpr uint32_t good = 0x3DDC84; /* it went up, or it worked */
+constexpr uint32_t bad = 0xFF5370; /* it went down, or it failed */
+constexpr uint32_t warn = 0xFFB020; /* notice this, without saying it went wrong */
 }  // namespace colour
 }  // namespace pulse_design
 

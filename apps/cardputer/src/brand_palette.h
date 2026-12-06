@@ -9,8 +9,8 @@
 namespace brand_palette {
 constexpr uint32_t bg = 0x06131A; /* the ground behind everything */
 constexpr uint32_t fg = 0xF7FAFB; /* what you are meant to read */
-constexpr uint32_t dim = 0x7F9BA4; /* labels and secondary text */
-constexpr uint32_t rule = 0x0D3B47; /* dividers and rules */
+constexpr uint32_t dim = 0x8FABB4; /* labels and secondary text */
+constexpr uint32_t rule = 0x1B4855; /* dividers and rules */
 constexpr uint32_t bar = 0x040D12; /* the status bar's ground */
 constexpr uint32_t panel = 0x0A212A; /* a card nobody has selected */
 constexpr uint32_t accent = 0x5FD4E4; /* the selected card, a title, a spinner */
