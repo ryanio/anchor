@@ -21,11 +21,11 @@ flash` checks the MAC before writing (`--expect-mac`).
 
 | MAC suffix | Board | Flash, PSRAM | Last flashed | Notes |
 |---|---|---|---|---|
-| `76:2e:80` | Cardputer ADV | 8 MB, none | 2026-12-04, `main` e8b1620, app only | Saved Wi-Fi kept. Boots to the 7-entry menu and rejoins its network. |
+| `76:2e:80` | Cardputer ADV | 8 MB, none | 2026-12-05, `main` c579601, app only | Saved Wi-Fi kept. Rejoined its network and set the clock on boot. |
 | `77:21:00` | Cardputer ADV | 8 MB, none | 2026-12-05, `main` c579601, full image | First seen this day; the full flash replaced whatever it shipped with. Boot found the IMU, 287 KB heap free (largest block 263 KB). No Wi-Fi saved, so it starts offline. |
 | `e0:ea:24` | Cardputer ADV | 8 MB, none | 2026-12-05, `main` c579601, full image | First seen this day; the full flash replaced whatever it shipped with. Boot found the IMU, 287 KB heap free (largest block 263 KB). No Wi-Fi saved, so it starts offline. |
 | `3a:d3:f0` | Waveshare AMOLED V2 | 16 MB, 8 MB | 2026-09-25, `cc93461`, app only | Runs an older build. Has no Wi-Fi saved. |
-| `3b:7c:c4` | Waveshare AMOLED | 16 MB, 8 MB | 2026-12-04, `main` e8b1620, full image | Previously ran other firmware, probably Waveshare's demo. The full flash erased it, so no Wi-Fi is saved. Boot found the panel, the QMI8658 at `0x6B` and the ES8311 at `0x18`; LVGL pool 12% used of 257,468 bytes. Reading its flash back over serial failed twice; writing and verifying worked. |
+| `3b:7c:c4` | Waveshare AMOLED | 16 MB, 8 MB | 2026-12-05, `main` c579601, app only (full image 2026-12-04) | Previously ran other firmware, probably Waveshare's demo. The full flash erased it, so no Wi-Fi is saved. Boot found the panel, the QMI8658 at `0x6B` and the ES8311 at `0x18`; LVGL pool 12% used of 257,468 bytes. Reading its flash back over serial failed twice; writing and verifying worked. |
 | `8d:4d:5c` | Waveshare AMOLED | 16 MB, 8 MB | 2026-12-05, `main` c579601, full image | First seen this day; the full flash replaced whatever it shipped with. Boot found the CO5300 panel, the QMI8658 at `0x6B` and the ES8311 at `0x18`; LVGL pool 12% used of 257,376 bytes, 191,580 bytes internal heap free. No Wi-Fi saved, so it starts offline. Revision label not checked. |
 
 The December builds have no API key, so views that need one show "no key". The September builds
