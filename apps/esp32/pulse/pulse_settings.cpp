@@ -442,7 +442,7 @@ void openSettings()
 	settings.light = makeTile(settings.screen, INSET, LOWER, HALF_W, GRID_H, Icon::None, LV_SYMBOL_EYE_OPEN,
 	                          "Brightness", "", onLightTile);
 	settings.about = makeTile(settings.screen, RIGHT, LOWER, HALF_W, GRID_H, Icon::Anchor, nullptr, "About",
-	                          "Build, power off", onAboutTile);
+	                          "Build, battery", onAboutTile);
 	/* The three tiles that show a value always show one. */
 	showIfChanged(settings.wifi.detail, true);
 	showIfChanged(settings.sound.detail, true);

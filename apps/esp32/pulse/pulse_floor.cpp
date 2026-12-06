@@ -137,7 +137,7 @@ void show()
 
 	uint32_t tone = colour::ink_dim;
 	switch (phase) {
-		case Game::Phase::Guessing: snprintf(text, sizeof(text), "Is ? higher or lower?"); break;
+		case Game::Phase::Guessing: snprintf(text, sizeof(text), "Is %s higher or lower?", nameOf(game.card(game.next()))); break;
 		case Game::Phase::Right:
 			snprintf(text, sizeof(text), game.newBest() ? "Right! New best" : "Right!");
 			tone = colour::good;
