@@ -53,7 +53,7 @@ if (runningMajor !== major) {
 }
 
 // Every workspace's package.json engines. Adding a workspace must not create a new drift hole.
-const expectedEngines = `>=${major}.0.0`;
+const expectedEngines = `>=${pinned}`;
 for (const ws of WORKSPACES) {
   let pkg: { engines?: { node?: string } };
   try {

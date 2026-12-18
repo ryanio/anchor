@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Physical devices for Anchor. Opt-in: nothing here is installed unless you own one.",
   "engines": {
-    "node": ">=26.0.0"
+    "node": ">=26.15.1"
   },
   "bin": {
     "anchor-devices": "src/cli.ts"
