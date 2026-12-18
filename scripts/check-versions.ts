@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * `.node-version` is the single source of truth for the Node version.
+ * `.nvmrc` is the single source of truth for the Node version.
  *
- * mise reads it locally, `actions/setup-node` reads it in CI via `node-version-file`. The two places
+ * nvm reads it locally, `actions/setup-node` reads it in CI via `node-version-file`. The two places
  * that can't read it directly — package.json `engines` and the PKGBUILD's `depends` — are checked
  * here so they cannot drift silently.
  *
@@ -40,15 +40,15 @@ const WORKSPACES = subdirectories("")
 
 if (WORKSPACES.length === 0) problems.push("no workspaces found; this check is not checking anything");
 
-const pinned = read(".node-version").trim();
+const pinned = read(".nvmrc").trim();
 const major = pinned.split(".")[0]!;
 
 // The running interpreter must satisfy the pin.
 const runningMajor = process.versions.node.split(".")[0]!;
 if (runningMajor !== major) {
   problems.push(
-    `running Node ${process.versions.node}, but .node-version pins ${pinned} (major ${major}). ` +
-      `Run \`mise install\` locally; CI reads .node-version via node-version-file.`,
+    `running Node ${process.versions.node}, but .nvmrc pins ${pinned} (major ${major}). ` +
+      `Run \`nvm install\` locally; CI reads .nvmrc via node-version-file.`,
   );
 }
 
@@ -79,7 +79,7 @@ if (!pkgbuild.includes(expectedDep)) {
 for (const wf of ["ci.yml", "deploy.yml"]) {
   const text = read(join(".github/workflows", wf));
   if (/node-version:\s*['"]?\d/.test(text)) {
-    problems.push(`.github/workflows/${wf} hardcodes node-version; use node-version-file: .node-version`);
+    problems.push(`.github/workflows/${wf} hardcodes node-version; use node-version-file: .nvmrc`);
   }
 }
 

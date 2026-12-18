@@ -18,7 +18,7 @@ Both boards plug in over USB-C, need no driver, and show up as `/dev/cu.usbmodem
 before you need it.
 
 1. Install the prerequisites once. The Command Line Tools give the compiler, `make` and `ar`;
-   Homebrew's `node` is the Node 26 that [`.node-version`](../.node-version) pins, and
+   Homebrew's `node` is the Node 26 that [`.nvmrc`](../.nvmrc) pins, and
    `python@3.12` runs PlatformIO.
 
    ```bash
@@ -87,7 +87,7 @@ and hash.
 
 ## Prerequisites
 
-Use the Node version in [`.node-version`](../.node-version), plus `git`, Python 3 with `venv`, `make`,
+Use the Node version in [`.nvmrc`](../.nvmrc), plus `git`, Python 3 with `venv`, `make`,
 a C and C++ compiler, `ar`, SDL2, and ImageMagick. SDL2 and ImageMagick are only for the simulators;
 building and flashing need neither. On macOS, install the Xcode Command Line Tools for the system
 compiler, `make`, and `ar`, then install the remaining packages:

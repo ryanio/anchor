@@ -15,7 +15,7 @@ need nothing from this machine once flashed. From a fresh clone, on macOS or Lin
 
 ```bash
 # macOS, once:  xcode-select --install && brew install node python@3.12
-# Arch/Omarchy: sudo pacman -S --needed base-devel python, and Node 26 (mise reads .node-version)
+# Arch/Omarchy: sudo pacman -S --needed base-devel python, and Node 26 (nvm reads .nvmrc)
 npm ci
 node scripts/device.ts bootstrap cardputer   # or esp32; downloads the pinned toolchain once
 node scripts/device.ts flash cardputer       # build, check the attached unit, write the app

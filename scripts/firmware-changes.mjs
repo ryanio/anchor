@@ -5,7 +5,7 @@ export const FIRMWARE_TARGETS = ["cardputer", "esp32"];
 
 const FIRMWARE_INPUTS = new Set([
   ".github/workflows/ci.yml",
-  ".node-version",
+  ".nvmrc",
   "platform/toolchain.json",
   "package-lock.json",
   "package.json",

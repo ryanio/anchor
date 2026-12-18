@@ -195,7 +195,7 @@ Never `npx biome`: an unrelated registry package has that name. Never grep Biome
 count, because it contains ANSI codes; use the exit code or `--reporter=github`. A `biome-ignore`
 needs a reason.
 
-`.node-version` is the one Node version. CI reads it with `node-version-file:`;
+`.nvmrc` is the one Node version. CI reads it with `node-version-file:`;
 `scripts/check-versions.ts` checks every `engines` field and `packaging/PKGBUILD` against it. To
 upgrade, change that file and fix what the check names.
 

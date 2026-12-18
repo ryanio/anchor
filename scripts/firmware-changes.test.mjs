@@ -47,7 +47,7 @@ describe("firmware path classification", () => {
       "scripts/device-new-helper.ts",
       "package.json",
       "package-lock.json",
-      ".node-version",
+      ".nvmrc",
       ".github/workflows/ci.yml",
     ]) {
       assert.equal(classifyFirmwareChanges([path]).run, true, path);

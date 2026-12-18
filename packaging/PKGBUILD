@@ -11,7 +11,7 @@ pkgdesc="Ambient OpenSea experience for Omarchy — a wallet-aware desktop"
 arch=('x86_64')
 url="https://github.com/ryanio/anchor"
 license=('MIT')
-# Version comes from .node-version at the repo root; scripts/check-versions.ts enforces it.
+# Version comes from .nvmrc at the repo root; scripts/check-versions.ts enforces it.
 depends=('nodejs>=26')
 makedepends=('git')
 source=("git+https://github.com/ryanio/anchor.git#tag=v$pkgver")
